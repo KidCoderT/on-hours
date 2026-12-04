@@ -110,10 +110,15 @@ function PillWindow() {
   // No reminders until `until`: "Snooze" (30 min) or "Done for today" (to the day's end, pausing a running timer).
   const hush = (until: number) => void save("quiet_until", String(until), { ...settings, quietUntil: until });
   const snooze = () => hush(Date.now() + SNOOZE_MS);
-  const doneToday = () => {
-    if (running && ready) void toggle();
+  const doneToday = async () => {
+    if (running && ready) await toggle(); // paused first, or the effect below would undo it
     hush(dayEnd);
   };
+  // Working again after "Done for today" (play, tray, hotkey, "Count it"): reminders come back on.
+  const doneHushed = settings.quietUntil >= dayEnd;
+  useEffect(() => {
+    if (running && doneHushed) hush(0);
+  }, [running, doneHushed]);
 
   // The tray's "Start / Pause". A ref, so the listener always calls the current toggle.
   const latest = useRef({ ...m, snooze, doneToday });

@@ -3,7 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { currentMonitor, getCurrentWindow, Window } from "@tauri-apps/api/window";
 import { addTask, deleteTask, editTask, taskMsBetween, tasksFor, tickTask, untickTask, MAX_OPEN_TASKS, type Task } from "../lib/db";
-import { ACT, HIDE, OUT_MS, NAME_MAX, NOTE_MAX, SHOW, UI, type TasksAct, type TasksShow, type TasksUi } from "../lib/tasks";
+import { ACT, HIDE, OUT_MS, TUCK, NAME_MAX, NOTE_MAX, SHOW, UI, type TasksAct, type TasksShow, type TasksUi } from "../lib/tasks";
 
 /** Hover the pill this long before the "+ Add a task" tab shows: passing over it shows nothing. */
 const SHOW_MS = 250;
@@ -64,17 +64,18 @@ export function useTasks(t: Timer, opts: { width: number; theme: string; blocked
     return () => clearTimeout(id);
   }, [want, shown, pinned, ui.hover, opts.blocked]);
 
-  // Put the tab flush on the pill's top edge, centred, as tall as it says. No room above (the pill
-  // sits at the top of the screen): below it instead.
+  // Put the tab on the pill's top edge, centred, as tall as it says, its edge tucked behind the pill
+  // (set_bounds keeps it under the pill). No room above (the pill at the top of the screen): below.
   const place = async () => {
     const pill = getCurrentWindow();
     const [pos, size, scale, monitor] = await Promise.all([pill.outerPosition(), pill.outerSize(), pill.scaleFactor(), currentMonitor()]);
     const w = Math.round((opts.width - 2 * INSET) * scale);
     const h = Math.round(ui.height * scale);
     const area = monitor?.workArea;
-    const under = !!area && pos.y - h < area.position.y;
+    const tuck = Math.round(TUCK * scale);
+    const under = !!area && pos.y + tuck - h < area.position.y;
     setBelow(under);
-    await invoke("set_bounds", { label: "tasks", x: pos.x + Math.round(INSET * scale), y: under ? pos.y + size.height : pos.y - h, width: w, height: h });
+    await invoke("set_bounds", { label: "tasks", x: pos.x + Math.round(INSET * scale), y: under ? pos.y + size.height - tuck : pos.y + tuck - h, width: w, height: h });
   };
 
   const latest = useRef({ place });
@@ -93,13 +94,14 @@ export function useTasks(t: Timer, opts: { width: number; theme: string; blocked
       }
       await latest.current.place();
       await tab.show(); // focusable: false until typing (tauri.conf.json): showing it never takes the keyboard
+      await latest.current.place(); // showing can raise it over the pill: back behind
     })().catch((e) => console.error("could not show the task tab", e));
   }, [live, shown]);
 
   // Keep it on the pill as the pill is dragged, the tab grows, or the style changes the pill's width.
   useEffect(() => {
     if (live && shown) latest.current.place().catch((e) => console.error("could not place the task tab", e));
-  }, [live, shown, ui.height, opts.width]);
+  }, [live, shown, ui.height, ui.editing, opts.width]); // editing: typing activates the tab, which raises it
   useEffect(() => {
     if (!live) return;
     const pill = getCurrentWindow();

@@ -32,11 +32,13 @@
   cursor: default;
   scrollbar-width: thin;
   --tuck: 100%; /* how far it slides: all the way behind the pill */
+  --tuck-under: 12px; /* TUCK in lib/tasks.ts: the bottom this much sits behind the pill */
+  padding-bottom: var(--tuck-under);
   transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 /* Hidden: tucked behind the pill. Leaving is a touch quicker (OUT_MS in lib/tasks.ts) and eases in. */
 .tasks[data-phase="gone"] { transform: translateY(var(--tuck)); transition: transform 0.16s cubic-bezier(0.4, 0, 1, 1); }
-.t-stage[data-below="true"] .tasks { border-top: 0; border-bottom: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius); --tuck: -100%; }
+.t-stage[data-below="true"] .tasks { border-top: 0; border-bottom: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius); --tuck: -100%; padding: var(--tuck-under) 0 0; }
 
 .tasks button { appearance: none; border: 0; background: none; color: inherit; font: inherit; padding: 0; cursor: pointer; }
 .tasks button:disabled { cursor: default; }

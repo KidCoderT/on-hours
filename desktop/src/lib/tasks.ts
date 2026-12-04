@@ -32,6 +32,8 @@ export type TasksUi = { hover: boolean; editing: boolean; height: number };
 
 /** The tab slides back behind the pill in this long (tasks.css), then the pill hides its window. */
 export const OUT_MS = 170;
+/** The tab's edge tucks this far (CSS px) behind the pill, so it reads as coming out from behind it (tasks.css --tuck-under). */
+export const TUCK = 12;
 
 export const SHOW = "tasks-show";
 export const HIDE = "tasks-hide";

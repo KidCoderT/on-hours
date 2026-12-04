@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
+    "app:dev": "tauri dev --config src-tauri/tauri.dev.conf.json",
     "shots": "node ../scripts/shots/shoot.mjs",
     "compare": "node ../scripts/shots/compare.mjs"
   },

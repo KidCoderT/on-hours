@@ -17,6 +17,7 @@
   --fill: #0000000f;
   --danger: #d70015;
   --radius: 12px;
+  flex: none; /* its height is its content (to 290px): the window is sized from it, never the other way */
   max-height: 290px;
   overflow-y: auto;
   border: 1px solid var(--border);

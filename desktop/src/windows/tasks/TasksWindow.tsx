@@ -101,6 +101,8 @@ function TasksWindow() {
   if (!show) return null;
   const { tasks, ms, current, liveFrom, full, theme, below } = show;
   const timeOf = (t: Task) => (ms[t.id] ?? 0) + (t.id === current && liveFrom !== null ? Math.max(0, now - liveFrom) : 0);
+  // No "0:00" on a task not worked on yet: a time shows from its first minute, or once it's running.
+  const started = (t: Task) => timeOf(t) >= 60_000 || (t.id === current && liveFrom !== null);
   const cur = tasks.find((t) => t.id === current);
   const openTasks = tasks.filter((t) => t.done_ms === null);
   const ticked = tasks.filter((t) => t.done_ms !== null);
@@ -155,7 +157,7 @@ function TasksWindow() {
         <button type="button" className="t-pick" disabled={done} onClick={() => (send({ do: "pick", id: t.id }), setOpen(false))} title={t.note ? `${t.name} · ${t.note}` : t.name}>
           {label(t)}
         </button>
-        <span className="t-time">{fmtHMM(timeOf(t))}</span>
+        {started(t) && <span className="t-time">{fmtHMM(timeOf(t))}</span>}
         <span className="t-tools">
           {!done && <button type="button" className="t-icon" aria-label={`Edit ${t.name}`} onClick={() => startDraft({ id: t.id, name: t.name, note: t.note })}>{PENCIL}</button>}
           <button type="button" className="t-icon" aria-label={`Delete ${t.name}`} onClick={() => setAsking(t.id)}>{BIN}</button>
@@ -205,7 +207,7 @@ function TasksWindow() {
 }
 
 /** In a plain browser, ?window=tasks shows a sample list, for design work. */
-const preview: TasksShow | null = (() => {
+const preview: TasksShow | null = ((): TasksShow | null => {
   if (isTauri()) return null;
   const q = new URLSearchParams(location.search);
   const task = (id: number, name: string, note: string, color: number, done: boolean): Task => ({ id, name, note, color, made_ms: 0, done_ms: done ? 1 : null });

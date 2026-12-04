@@ -37,7 +37,8 @@ export function useTimer(settings: Settings, settingsLoaded: boolean) {
   const [extraMs, setExtraMs] = useState(0); // today's stretch: added to the goal, just for today
   const [loadedDay, setLoadedDay] = useState<number | null>(null); // the day baseMs and extraMs are for
   const [openStart, setOpenStart] = useState<number | null>(null); // running session's start
-  const [openTask, setOpenTask] = useState<number | null>(null); // running session's task (null: untagged)
+  // The task being worked on (null: untagged). Kept through a pause, so play carries on with it.
+  const [openTask, setOpenTask] = useState<number | null>(null);
   const [pausedSince, setPausedSince] = useState<number | null>(null); // end of the last session
   const [now, setNow] = useState(Date.now());
   const [launchedAt] = useState(Date.now);
@@ -89,7 +90,7 @@ export function useTimer(settings: Settings, settingsLoaded: boolean) {
     (async () => {
       const open = await recoverOpenSession();
       setOpenStart(open?.start_ms ?? null);
-      setOpenTask(open?.task_id ?? null);
+      setOpenTask(open ? (open.task_id ?? null) : ((await lastClosedSession())?.task_id ?? null));
       if (!open) setPausedSince(await lastSessionEnd());
       const b = await lastBreak(); // a restart mid-break carries on with it
       if (b) setBrk({ start: b.start_ms, end: b.end_ms });
@@ -223,17 +224,17 @@ export function useTimer(settings: Settings, settingsLoaded: boolean) {
         return;
       }
       if (onBreak) await stopBreak(t);
-      await startSession(t); // play always starts untagged
+      await startSession(t, openTask); // carries on with the task, if one is picked
       setOpenStart(t);
-      setOpenTask(null);
     });
 
   /**
    * Work on `taskId` (null: untagged) from now. Running: switch with no gap (db.ts switchTask).
-   * Paused or on a break: start the timer on it.
+   * Paused or on a break: start the timer on it. Paused with no task: just drop the task.
    */
   const work = (taskId: number | null) =>
     write(async (t) => {
+      if (!running && taskId === null) return setOpenTask(null);
       say(null);
       if (!running) {
         if (onBreak) await stopBreak(t);
@@ -256,7 +257,7 @@ export function useTimer(settings: Settings, settingsLoaded: boolean) {
       setSynced((n) => n + 1);
     });
 
-  /** A task was deleted: if it was the running session's, that session is untagged now (db.ts deleteTask). */
+  /** A task was deleted (its sessions are untagged now, db.ts deleteTask) or is gone: stop carrying it. */
   const forgetTask = (id: number) => setOpenTask((t) => (t === id ? null : t));
 
   /** A planned break of `ms`. Pauses first if running; the break starts only once that is saved. */
@@ -378,9 +379,8 @@ export function useTimer(settings: Settings, settingsLoaded: boolean) {
           setSynced((n) => n + 1); // the reopened session leaves today's finished total
         } else {
           // "Start now": the away time stays out, and work starts from here.
-          await startSession(t);
+          await startSession(t, openTask);
           setOpenStart(t);
-          setOpenTask(null);
         }
       });
     }
@@ -476,5 +476,5 @@ export function useTimer(settings: Settings, settingsLoaded: boolean) {
   }
 
   return { bubble: bubbleKind, elapsed, running, done, target, known, pausedMs, nag, away, quiet, restDay, dayEnd: today.to, onBreak, breakLeftMs, sinceBreakMs, ready, saveFailed, loadFailed, retry, toggle, takeBreak, endBreakNow, stretch,
-    openTask: running ? openTask : null, openStart, todayFrom: today.from, synced, work, forgetTask };
+    openTask, openStart, todayFrom: today.from, synced, work, forgetTask };
 }

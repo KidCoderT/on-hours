@@ -48,13 +48,16 @@ export function useTasks(t: Timer, opts: { width: number; theme: string; blocked
     Promise.all([tasksFor(t.todayFrom), taskMsBetween(t.todayFrom, t.dayEnd)])
       .then(([list, byId]) => {
         setTasks(list);
+        // The carried task was ticked or deleted elsewhere (or before a restart): stop carrying it.
+        const id = t.openTask;
+        if (id !== null && !list.some((x) => x.id === id && x.done_ms === null)) t.forgetTask(id);
         setMs(Object.fromEntries([...byId].filter(([id]) => id !== null)));
       })
       .catch((e) => console.error("could not load tasks", e));
   }, [live, t.ready, t.todayFrom, t.dayEnd, t.running, t.openStart, t.openTask, t.synced, version]);
 
   const open = tasks.filter((x) => x.done_ms === null).length;
-  const pinned = t.running && t.openTask !== null; // working on a task: the tab stays
+  const pinned = t.openTask !== null; // a task picked, running or paused: the tab stays
   const want = live && !opts.blocked && (pinned || hoverPill || ui.hover || ui.editing);
 
   useEffect(() => {
@@ -133,7 +136,7 @@ export function useTasks(t: Timer, opts: { width: number; theme: string; blocked
     }
     if (a.do === "tick") {
       await tickTask(a.id, now);
-      if (t.openTask === a.id) await t.work(null); // the timer keeps going, untagged until the next pick
+      if (t.openTask === a.id) await t.work(null); // the timer keeps going (if it was), untagged until the next pick
     }
     if (a.do === "untick") await untickTask(a.id);
     if (a.do === "delete") {

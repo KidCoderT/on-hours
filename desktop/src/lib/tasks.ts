@@ -30,6 +30,9 @@ export type TasksAct =
 /** Tab → pill: what keeps it shown, and its height in CSS px (the pill sizes the window to it). */
 export type TasksUi = { hover: boolean; editing: boolean; height: number };
 
+/** The tab slides back behind the pill in this long (tasks.css), then the pill hides its window. */
+export const OUT_MS = 170;
+
 export const SHOW = "tasks-show";
 export const HIDE = "tasks-hide";
 export const ACT = "tasks-act";

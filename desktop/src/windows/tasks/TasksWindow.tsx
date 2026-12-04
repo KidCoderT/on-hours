@@ -32,6 +32,8 @@ function TasksWindow() {
   const [asking, setAsking] = useState<number | null>(null); // delete: "sure?"
   const [hover, setHover] = useState(false);
   const [now, setNow] = useState(Date.now());
+  // "gone": tucked behind the pill (hidden, or about to be). "in": slid out.
+  const [phase, setPhase] = useState<"in" | "gone">(isTauri() ? "gone" : "in");
   const root = useRef<HTMLDivElement>(null);
 
   const reset = () => {
@@ -44,8 +46,13 @@ function TasksWindow() {
     if (!isTauri()) return;
     const win = getCurrentWindow();
     const offs = [
-      win.listen<TasksShow>(SHOW, (e) => setShow(e.payload)),
+      win.listen<TasksShow>(SHOW, (e) => {
+        setShow(e.payload);
+        // Slide out once the window is on screen: a hidden window gets no frames, so this waits for it.
+        requestAnimationFrame(() => requestAnimationFrame(() => setPhase("in")));
+      }),
       win.listen(HIDE, () => {
+        setPhase("gone"); // slides back behind the pill; the pill hides the window after OUT_MS
         reset();
         setHover(false);
       }),
@@ -189,7 +196,7 @@ function TasksWindow() {
 
   return (
     <div className="t-stage" data-below={below}>
-      <div ref={root} className="tasks" data-theme={theme} data-open={open} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      <div ref={root} className="tasks" data-theme={theme} data-open={open} data-phase={phase} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
         onKeyDown={(e) => e.key === "Escape" && !draft && reset()}>
         {open ? list : strip}
       </div>

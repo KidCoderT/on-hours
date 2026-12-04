@@ -3,7 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { currentMonitor, getCurrentWindow, Window } from "@tauri-apps/api/window";
 import { addTask, deleteTask, editTask, taskMsBetween, tasksFor, tickTask, untickTask, MAX_OPEN_TASKS, type Task } from "../lib/db";
-import { ACT, HIDE, NAME_MAX, NOTE_MAX, SHOW, UI, type TasksAct, type TasksShow, type TasksUi } from "../lib/tasks";
+import { ACT, HIDE, OUT_MS, NAME_MAX, NOTE_MAX, SHOW, UI, type TasksAct, type TasksShow, type TasksUi } from "../lib/tasks";
 
 /** Hover the pill this long before the "+ Add a task" tab shows: passing over it shows nothing. */
 const SHOW_MS = 250;
@@ -38,6 +38,8 @@ export function useTasks(t: Timer, opts: { width: number; theme: string; blocked
   const [shown, setShown] = useState(false);
   const [below, setBelow] = useState(false);
   const live = isTauri();
+  const shownRef = useRef(false);
+  shownRef.current = shown;
 
   // Today's tasks and their finished time. Reloaded on every session change, so a pause or a switch
   // moves the running time into the finished sums.
@@ -84,8 +86,9 @@ export function useTasks(t: Timer, opts: { width: number; theme: string; blocked
       const tab = await Window.getByLabel("tasks");
       if (!tab) return;
       if (!shown) {
-        await emitTo("tasks", HIDE);
-        await tab.hide();
+        await emitTo("tasks", HIDE); // it slides back behind the pill
+        await new Promise((r) => setTimeout(r, OUT_MS));
+        if (!shownRef.current) await tab.hide(); // unless it was wanted back meanwhile
         return;
       }
       await latest.current.place();

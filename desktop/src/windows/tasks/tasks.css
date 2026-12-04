@@ -6,6 +6,7 @@
   flex-direction: column;
   justify-content: flex-end;
   height: 100vh;
+  overflow: hidden; /* the window ends at the pill's edge: the tab slides out from behind it */
 }
 .t-stage[data-below="true"] { justify-content: flex-start; }
 
@@ -30,10 +31,12 @@
   user-select: none;
   cursor: default;
   scrollbar-width: thin;
-  animation: tasks-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --tuck: 100%; /* how far it slides: all the way behind the pill */
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.t-stage[data-below="true"] .tasks { border-top: 0; border-bottom: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius); --rise: -6px; }
-@keyframes tasks-in { from { opacity: 0; transform: translateY(var(--rise, 6px)); } }
+/* Hidden: tucked behind the pill. Leaving is a touch quicker (OUT_MS in lib/tasks.ts) and eases in. */
+.tasks[data-phase="gone"] { transform: translateY(var(--tuck)); transition: transform 0.16s cubic-bezier(0.4, 0, 1, 1); }
+.t-stage[data-below="true"] .tasks { border-top: 0; border-bottom: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius); --tuck: -100%; }
 
 .tasks button { appearance: none; border: 0; background: none; color: inherit; font: inherit; padding: 0; cursor: pointer; }
 .tasks button:disabled { cursor: default; }
@@ -99,5 +102,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tasks { animation-duration: 0.01s; }
+  .tasks, .tasks[data-phase="gone"] { transition-duration: 0.01s; }
 }

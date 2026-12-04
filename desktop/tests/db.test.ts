@@ -2,7 +2,7 @@
 import { Database } from "bun:sqlite";
 import { readdirSync } from "node:fs";
 import { expect, test } from "bun:test";
-import { addSession, deleteSession, editSession, setDayGoal, goalsBetween, extrasBetween, addExtra, clearExtra, endBreak, extraFor, markAwake, MIN_SESSION_MS, pauseSession, recoverOpenSession, reopenSession, STALE_MS, startBreak, touchOpen, type Session } from "../src/lib/db";
+import { addTask, allTasks, deleteTask, editTask, startSession, switchTask, taskMsBetween, tasksFor, tickTask, untickTask, type Task, addSession, deleteSession, editSession, setDayGoal, goalsBetween, extrasBetween, addExtra, clearExtra, endBreak, extraFor, markAwake, MIN_SESSION_MS, pauseSession, recoverOpenSession, reopenSession, STALE_MS, startBreak, touchOpen, type Session } from "../src/lib/db";
 import { DEFAULT_SETTINGS, parseSettings } from "../src/lib/settings";
 import { awayStep } from "../src/lib/away";
 import { sessionsCsv } from "../src/lib/format";
@@ -439,4 +439,65 @@ test("hand-edited times land on the work-day; overlaps are caught", () => {
 test("CSV export: one row per session, local times, minutes", () => {
   const a = new Date(2026, 10, 2, 9, 5).getTime();
   expect(sessionsCsv([{ start_ms: a, end_ms: a + 90 * 60_000 }])).toBe("start,end,minutes\r\n2026-11-02 09:05,2026-11-02 10:35,90\r\n");
+});
+
+/* ---------- tasks ---------- */
+
+const taskDb = async () => {
+  const db = new Database(":memory:");
+  await migrate(db, migrationFiles());
+  const c = { ...conn(db), select: async (sql: string, args: unknown[] = []) => db.query(sql).all(...(args as number[])) } as never;
+  const color = (name: string) => (db.query("SELECT color FROM tasks WHERE name = ?1").get(name) as { color: number }).color;
+  const id = (name: string) => (db.query("SELECT id FROM tasks WHERE name = ?1").get(name) as { id: number }).id;
+  return { db, c, color, id };
+};
+
+test("at most 4 open tasks; ticked ones don't count and stay", async () => {
+  const { c, id } = await taskDb();
+  for (const n of ["a", "b", "c", "d"]) expect(await addTask(n, "", 1, c)).toBe(true);
+  expect(await addTask("e", "", 1, c)).toBe(false);
+  await tickTask(id("a"), 50, c);
+  expect(await addTask("e", "", 60, c)).toBe(true);
+  expect(await untickTask(id("a"), c)).toBe(false); // 4 open again
+  // Today's list: the open ones, then the ones ticked today.
+  expect((await tasksFor(0, c)).map((t) => t.name)).toEqual(["b", "c", "d", "e", "a"]);
+  expect((await tasksFor(51, c)).map((t) => t.name)).toEqual(["b", "c", "d", "e"]); // ticked before today: history only
+});
+
+test("same name shares a colour, a new name gets an unused one, a rename recolours", async () => {
+  const { c, color, id } = await taskDb();
+  await addTask("Client site", "header", 1, c);
+  await addTask("client SITE", "footer", 1, c);
+  await addTask("Email", "", 1, c);
+  expect(color("client SITE")).toBe(color("Client site"));
+  expect(color("Email")).not.toBe(color("Client site"));
+  await editTask(id("Email"), "EMAIL", "inbox zero", c); // a case change keeps it
+  expect(color("EMAIL")).toBe(color("Client site") === 0 ? 1 : 0);
+  await editTask(id("EMAIL"), "Client site", "", c); // renamed onto an existing name: its colour
+  expect(new Set((await allTasks(c) as Task[]).map((t) => t.color)).size).toBe(1);
+});
+
+test("switching tasks while running splits the session with no gap, or re-tags a fresh one", async () => {
+  const { db, c } = await taskDb();
+  await addTask("a", "", 0, c);
+  await addTask("b", "", 0, c);
+  await startSession(0, null, c);
+  expect(await switchTask(MIN_SESSION_MS - 1, 1, c)).toBe("retagged"); // picked right after play
+  expect(await switchTask(60_000, 2, c)).toBe("split");
+  expect(db.query("SELECT start_ms, end_ms, open, task_id FROM sessions ORDER BY id").all()).toEqual([
+    { start_ms: 0, end_ms: 60_000, open: 0, task_id: 1 },
+    { start_ms: 60_000, end_ms: 60_000, open: 1, task_id: 2 },
+  ]);
+  expect(await switchTask(60_000 + STALE_MS + 30_000, null, c)).toBe("stale"); // slept: closed, nothing new
+  expect(db.query("SELECT COUNT(*) AS n FROM sessions WHERE open = 1").get()).toEqual({ n: 0 });
+});
+
+test("time per task is clipped to the range; deleting a task leaves its time untagged", async () => {
+  const { db, c } = await taskDb();
+  await addTask("a", "", 0, c);
+  db.run("INSERT INTO sessions (start_ms, end_ms, open, task_id) VALUES (0, 100, 0, 1), (100, 150, 0, NULL), (150, 400, 0, 1), (400, 500, 1, 1)");
+  expect(await taskMsBetween(50, 300, c)).toEqual(new Map<number | null, number>([[1, 50 + 150], [null, 50]]));
+  await deleteTask(1, c);
+  expect(await taskMsBetween(0, 1000, c)).toEqual(new Map([[null, 400]]));
+  expect(db.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 });
 });

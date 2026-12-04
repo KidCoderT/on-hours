@@ -15,6 +15,8 @@ const icon = (d: string) => (
 );
 const PENCIL = icon("M8 2l2 2-6 6H2V8z");
 const BIN = icon("M2.5 3.5h7M4.5 3.5V2h3v1.5M3.5 3.5l.5 6.5h4l.5-6.5");
+// An SVG plus: the fullwidth "＋" falls back to a CJK font and throws "Add a task" off centre.
+const PLUS = icon("M6 2.5v7M2.5 6h7");
 
 type Draft = { id: number | "new"; name: string; note: string };
 
@@ -56,8 +58,6 @@ function TasksWindow() {
         reset();
         setHover(false);
       }),
-      // Clicked away into another app: whatever was being typed is dropped.
-      win.onFocusChanged(({ payload: focused }) => !focused && setDraft(null)),
     ];
     return () => offs.forEach((o) => o.then((off) => off()));
   }, []);
@@ -80,10 +80,10 @@ function TasksWindow() {
 
   // Fold the list once the mouse has been off it a moment, unless typing.
   useEffect(() => {
-    if (hover || !open || draft || !isTauri()) return;
+    if (hover || !open || draft || asking !== null || !isTauri()) return;
     const id = setTimeout(() => setOpen(false), FOLD_MS);
     return () => clearTimeout(id);
-  }, [hover, open, draft]);
+  }, [hover, open, draft, asking]);
 
   // Tell the pill what keeps the tab up, and how tall to make the window.
   useLayoutEffect(() => {
@@ -139,7 +139,7 @@ function TasksWindow() {
       const spent = timeOf(t);
       return (
         <div key={t.id} className="t-row t-ask">
-          <span className="t-name">Delete? {spent >= 60_000 ? `Its ${fmtHMM(spent)} stays, untagged.` : ""}</span>
+          <span className="t-name">Delete? {spent >= 60_000 ? `${fmtHMM(spent)} stays untagged` : ""}</span>
           <button type="button" className="t-text danger" onClick={() => (send({ do: "delete", id: t.id }), setAsking(null))}>Delete</button>
           <button type="button" className="t-text" onClick={() => setAsking(null)}>Keep</button>
         </div>
@@ -173,21 +173,21 @@ function TasksWindow() {
       <span className="t-time">{fmtHMM(timeOf(cur))}</span>
     </div>
   ) : openTasks.length ? (
-    <button type="button" className="t-row t-ghost" onClick={() => setOpen(true)}>No task · pick one</button>
+    <button type="button" className="t-row t-ghost" onClick={() => setOpen(true)}>Pick a task</button>
   ) : (
-    <button type="button" className="t-row t-ghost" onClick={() => startDraft({ id: "new", name: "", note: "" })}>＋ Add a task</button>
+    <button type="button" className="t-row t-ghost" onClick={() => startDraft({ id: "new", name: "", note: "" })}>{PLUS}Add a task</button>
   );
 
   const list = (
     <>
       {openTasks.map(row)}
       {current !== null && (
-        <button type="button" className="t-row t-ghost" onClick={() => (send({ do: "pick", id: null }), setOpen(false))}>Carry on with no task</button>
+        <button type="button" className="t-row t-ghost" onClick={() => (send({ do: "pick", id: null }), setOpen(false))}>No task</button>
       )}
       {draft?.id === "new" ? editor : full ? (
-        <div className="t-row t-hint">4 open · tick one off to add another</div>
+        <div className="t-row t-hint">Tick one off to add another</div>
       ) : (
-        <button type="button" className="t-row t-ghost" onClick={() => startDraft({ id: "new", name: "", note: "" })}>＋ Add a task</button>
+        <button type="button" className="t-row t-ghost" onClick={() => startDraft({ id: "new", name: "", note: "" })}>{PLUS}Add a task</button>
       )}
       {ticked.length > 0 && <div className="t-sep">Done today</div>}
       {ticked.map(row)}
@@ -210,6 +210,7 @@ const preview: TasksShow | null = (() => {
   const q = new URLSearchParams(location.search);
   const task = (id: number, name: string, note: string, color: number, done: boolean): Task => ({ id, name, note, color, made_ms: 0, done_ms: done ? 1 : null });
   const tasks = [task(1, "Client site", "header fix", 0, false), task(2, "Client site", "footer", 0, false), task(3, "On Hours", "tasks", 1, false), task(4, "Email", "", 2, false), task(5, "Invoices", "", 3, true)];
+  if (q.get("empty") === "1") return { tasks: [], ms: {}, current: null, liveFrom: null, full: false, theme: q.get("theme") ?? "baseline", below: false };
   return { tasks, ms: { 1: 72 * 60_000, 2: 40 * 60_000, 3: 55 * 60_000, 5: 20 * 60_000 }, current: 1, liveFrom: Date.now(), full: true, theme: q.get("theme") ?? "baseline", below: q.get("below") === "1" };
 })();
 

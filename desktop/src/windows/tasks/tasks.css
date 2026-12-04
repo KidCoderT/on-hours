@@ -1,0 +1,102 @@
+/* The task tab, dressed like the pill's theme (the same palette as the away bubble). The window is
+   sized to the tab, so nothing transparent around it blocks clicks. Above the pill it sits on the
+   pill's top edge (square bottom corners); below the pill, the other way up. */
+.t-stage {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 100vh;
+}
+.t-stage[data-below="true"] { justify-content: flex-start; }
+
+.tasks {
+  --surface: #f6f6f6;
+  --ink: #000000d9;
+  --muted: #00000080;
+  --border: #00000024;
+  --fill: #0000000f;
+  --danger: #d70015;
+  --radius: 12px;
+  max-height: 290px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", sans-serif;
+  font-size: 12px;
+  user-select: none;
+  cursor: default;
+  scrollbar-width: thin;
+  animation: tasks-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.t-stage[data-below="true"] .tasks { border-top: 0; border-bottom: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius); --rise: -6px; }
+@keyframes tasks-in { from { opacity: 0; transform: translateY(var(--rise, 6px)); } }
+
+.tasks button { appearance: none; border: 0; background: none; color: inherit; font: inherit; padding: 0; cursor: pointer; }
+.tasks button:disabled { cursor: default; }
+.tasks :focus-visible { outline: 2px solid var(--muted); outline-offset: -2px; border-radius: 4px; }
+
+.t-row { display: flex; align-items: center; gap: 7px; width: 100%; height: 30px; padding: 0 10px; text-align: left; }
+.t-row + .t-row, .t-row + div > .t-row, div + .t-row { border-top: 1px solid var(--border); }
+.t-row[data-current="true"] { background: var(--fill); }
+.t-row[data-current="true"] .t-time { color: var(--ink); font-weight: 600; }
+
+.t-box { flex: none; width: 12px; height: 12px; border: 1.5px solid var(--muted) !important; border-radius: 3px; display: grid; place-items: center; }
+.t-box[aria-checked="true"] { background: var(--muted) !important; }
+.t-box[aria-checked="true"]::after { content: ""; width: 5px; height: 3px; border: solid var(--surface); border-width: 0 0 1.5px 1.5px; transform: rotate(-45deg) translate(1px, -1px); }
+.t-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.t-pick { flex: 1; min-width: 0; height: 100%; text-align: left; }
+.t-name { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.t-name i { font-style: normal; color: var(--muted); }
+.t-time { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.t-row[data-done="true"] .t-name { text-decoration: line-through; color: var(--muted); }
+
+/* Edit and delete show on hover, in place of the time. */
+.t-tools { display: none; gap: 6px; }
+.t-row:hover .t-tools, .t-row:focus-within .t-tools { display: flex; }
+.t-row:hover > .t-time:has(+ .t-tools) { display: none; }
+.tasks .t-icon { color: var(--muted); display: grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; }
+.tasks .t-icon:hover { color: var(--ink); background: var(--fill); }
+
+.tasks .t-ghost { color: var(--muted); justify-content: center; }
+.tasks .t-ghost:hover { color: var(--ink); background: var(--fill); }
+.t-hint { color: var(--muted); justify-content: center; font-size: 11px; }
+.t-sep { padding: 6px 10px 2px; font-size: 10.5px; color: var(--muted); border-top: 1px solid var(--border); }
+
+.t-edit { gap: 4px; padding: 0 3px; }
+.t-edit input { min-width: 0; height: 24px; padding: 0 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; outline: none; }
+.t-edit input:first-child { flex: 3; }
+.t-edit input:nth-child(2) { flex: 2; color: var(--muted); }
+.t-edit input:focus { border-color: var(--muted); }
+
+.t-ask { gap: 8px; }
+.t-ask .t-name { flex: 1; }
+.tasks .t-text { font-weight: 600; color: var(--muted); }
+.tasks .t-text.danger { color: var(--danger); }
+
+/* Instrument: the LCD glass, mono type, square corners. */
+.tasks[data-theme="instrument"] {
+  --surface: #e4e7dc; --ink: #1b1d18; --muted: #575b50; --border: #c8ccbe; --fill: #d6dacd; --danger: #b33000;
+  --radius: 4px;
+  font-family: "Instrument Mono", ui-monospace, Consolas, monospace;
+  font-size: 11.5px;
+}
+/* Ledger: ruled paper, in ink. */
+.tasks[data-theme="ledger"] {
+  --surface: #f4f1ea; --ink: #1f1d1a; --muted: #7a746a; --border: #d6d9d2; --fill: #ebe6da; --danger: #a8322a;
+  --radius: 2px;
+  font-family: "Source Serif 4 Variable", Georgia, serif;
+  font-size: 13px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .tasks { --surface: #2a2a2c; --ink: #ffffffd9; --muted: #ffffff80; --border: #000000a6; --fill: #ffffff17; --danger: #ff6961; }
+  .tasks[data-theme="instrument"] { --surface: #0e0e0c; --ink: #d9d6cc; --muted: #8a877d; --border: #2a2a26; --fill: #1f1f1c; --danger: #ff8a50; }
+  .tasks[data-theme="ledger"] { --surface: #25282c; --ink: #ece6d8; --muted: #9c978c; --border: #3a3f43; --fill: #2e3236; --danger: #ff8f85; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tasks { animation-duration: 0.01s; }
+}

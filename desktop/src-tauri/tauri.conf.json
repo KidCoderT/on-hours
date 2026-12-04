@@ -68,6 +68,23 @@
         "visible": false,
         "focus": false,
         "focusable": false
+      },
+      {
+        "label": "tasks",
+        "title": "On Hours",
+        "width": 224,
+        "height": 30,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "focus": false,
+        "focusable": false
       }
     ],
     "security": {

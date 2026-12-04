@@ -20,8 +20,14 @@ fn quit(app: tauri::AppHandle) {
 
 /// Move and resize a window in one go, so an animated grow doesn't wobble between two IPC calls.
 /// Physical pixels; the pill's alarm grow (pill/useFitWindow.ts) calls it once per frame.
+/// `label`: another window to move (the task tab, placed by the pill); the calling one if absent.
 #[tauri::command]
-fn set_bounds(window: tauri::WebviewWindow, x: i32, y: i32, width: u32, height: u32) -> Result<(), String> {
+fn set_bounds(window: tauri::WebviewWindow, label: Option<String>, x: i32, y: i32, width: u32, height: u32) -> Result<(), String> {
+    use tauri::Manager;
+    let window = match label {
+        Some(l) => window.get_webview_window(&l).ok_or("no such window")?,
+        None => window,
+    };
     window.set_position(tauri::PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
     window.set_size(tauri::PhysicalSize::new(width, height)).map_err(|e| e.to_string())
 }

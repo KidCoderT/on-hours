@@ -15,6 +15,7 @@ import { useAutoUpdate } from "./useAutoUpdate";
 import { useAwakeLog } from "./useAwakeLog";
 import { useCelebrate } from "./useCelebrate";
 import { useFitWindow } from "./useFitWindow";
+import { useTasks } from "./useTasks";
 import { useTimer } from "./useTimer";
 
 async function openSettings() {
@@ -54,7 +55,8 @@ function spokenStatus(m: PillModel) {
  */
 function PillWindow() {
   const { settings, loaded, save } = useSettings();
-  const { bubble, elapsed, running, done, target, known, pausedMs, nag, away, quiet, restDay, dayEnd, onBreak, breakLeftMs, sinceBreakMs, ready, saveFailed, loadFailed, retry, toggle, takeBreak, endBreakNow, stretch } = useTimer(settings, loaded);
+  const timer = useTimer(settings, loaded);
+  const { bubble, elapsed, running, done, target, known, pausedMs, nag, away, quiet, restDay, dayEnd, onBreak, breakLeftMs, sinceBreakMs, ready, saveFailed, loadFailed, retry, toggle, takeBreak, endBreakNow, stretch } = timer;
   const theme = themeById(settings.pillTheme);
   const width = pillWidth(theme, settings.pillSettingsButton);
   // In the app, wait for the saved settings so the pill never flashes the default theme first.
@@ -77,8 +79,8 @@ function PillWindow() {
   // useSettings reloads on "settings-changed", so this re-runs the moment the toggle flips.
   useEffect(() => {
     if (!isTauri() || !loaded) return;
-    getCurrentWindow()
-      .setContentProtected(!settings.showInRecordings)
+    const hide = !settings.showInRecordings;
+    Promise.all([getCurrentWindow().setContentProtected(hide), Window.getByLabel("tasks").then((w) => w?.setContentProtected(hide))])
       .catch((e) => console.error("could not change recording visibility", e));
   }, [loaded, settings.showInRecordings]);
 
@@ -119,6 +121,10 @@ function PillWindow() {
   useEffect(() => {
     if (running && doneHushed) hush(0);
   }, [running, doneHushed]);
+
+  // The task tab above the pill. Out of the way while the alarm or the away bubble has the moment,
+  // and once done for today.
+  const tasks = useTasks({ ...timer, dayEnd }, { width, theme: settings.pillTheme, blocked: alarm || bubble !== null || doneHushed || !ready || loadFailed });
 
   // The tray's "Start / Pause". A ref, so the listener always calls the current toggle.
   const latest = useRef({ ...m, snooze, doneToday });
@@ -168,7 +174,7 @@ function PillWindow() {
   if (!settled) return null;
   return (
     <div
-      className="pill-shell" data-tauri-drag-region="deep" onContextMenu={onContextMenu}
+      className="pill-shell" data-tauri-drag-region="deep" onContextMenu={onContextMenu} onMouseEnter={tasks.onPillEnter} onMouseLeave={tasks.onPillLeave}
       data-error={saveFailed || loadFailed || undefined} data-celebrate={celebrate || undefined} title={loadFailed ? LOAD_FAILED : saveFailed ? SAVE_FAILED : undefined}
     >
       {/* Not a live region: it changes every second and would read the clock aloud nonstop. */}

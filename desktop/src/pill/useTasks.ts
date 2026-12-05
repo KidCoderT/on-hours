@@ -86,19 +86,25 @@ export function useTasks(t: Timer, opts: { width: number; theme: string; blocked
 
   useEffect(() => {
     if (!live) return;
+    // Superseded by a newer show/hide: stop. Without this a late HIDE (sent after its window lookup)
+    // could land after the next SHOW and leave the tab on screen but tucked away for good.
+    let stale = false;
     (async () => {
       const tab = await Window.getByLabel("tasks");
-      if (!tab) return;
+      if (!tab || stale) return;
       if (!shown) {
         await emitTo("tasks", HIDE); // it slides back behind the pill
         await new Promise((r) => setTimeout(r, OUT_MS));
-        if (!shownRef.current) await tab.hide(); // unless it was wanted back meanwhile
+        if (!stale) await tab.hide(); // unless it was wanted back meanwhile
         return;
       }
       await latest.current.place();
       await tab.show(); // focusable: false until typing (tauri.conf.json): showing it never takes the keyboard
       await latest.current.place(); // showing can raise it over the pill: back behind
     })().catch((e) => console.error("could not show the task tab", e));
+    return () => {
+      stale = true;
+    };
   }, [live, shown]);
 
   // Keep it on the pill as the pill is dragged, the tab grows, or the style changes the pill's width.

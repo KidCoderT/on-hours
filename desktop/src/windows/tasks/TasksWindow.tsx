@@ -47,13 +47,16 @@ function TasksWindow() {
   useEffect(() => {
     if (!isTauri()) return;
     const win = getCurrentWindow();
+    let frame = 0;
     const offs = [
       win.listen<TasksShow>(SHOW, (e) => {
         setShow(e.payload);
         // Slide out once the window is on screen: a hidden window gets no frames, so this waits for it.
-        requestAnimationFrame(() => requestAnimationFrame(() => setPhase("in")));
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => (frame = requestAnimationFrame(() => setPhase("in"))));
       }),
       win.listen(HIDE, () => {
+        cancelAnimationFrame(frame); // a slide-out still waiting must not undo this
         setPhase("gone"); // slides back behind the pill; the pill hides the window after OUT_MS
         reset();
         setHover(false);

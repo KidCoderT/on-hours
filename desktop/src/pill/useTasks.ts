@@ -72,7 +72,7 @@ export function useTasks(t: Timer, opts: { width: number; theme: string; blocked
   const place = async () => {
     const pill = getCurrentWindow();
     const [pos, size, scale, monitor] = await Promise.all([pill.outerPosition(), pill.outerSize(), pill.scaleFactor(), currentMonitor()]);
-    const w = Math.round((opts.width - 2 * INSET) * scale);
+    const w = size.width - Math.round(2 * INSET * scale); // the window, not opts.width: the alarm grows it
     const h = Math.round(ui.height * scale);
     const area = monitor?.workArea;
     const tuck = Math.round(TUCK * scale);
@@ -115,7 +115,7 @@ export function useTasks(t: Timer, opts: { width: number; theme: string; blocked
     if (!live) return;
     const pill = getCurrentWindow();
     const follow = () => void latest.current.place().catch(() => { });
-    const offs = [pill.onMoved(follow), pill.onScaleChanged(follow)];
+    const offs = [pill.onMoved(follow), pill.onResized(follow), pill.onScaleChanged(follow)];
     return () => offs.forEach((o) => o.then((off) => off()));
   }, [live]);
 

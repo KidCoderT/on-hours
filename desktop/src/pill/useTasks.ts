@@ -29,7 +29,7 @@ type Timer = {
  * window. The pill window itself never moves or grows for it (design/PLAN_TASKS.md).
  * `blocked`: never shown now (alarm, away bubble, done for today, not loaded).
  */
-export function useTasks(t: Timer, opts: { width: number; theme: string; blocked: boolean }) {
+export function useTasks(t: Timer, opts: { theme: string; blocked: boolean }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [ms, setMs] = useState<Record<number, number>>({});
   const [version, setVersion] = useState(0); // bump to reload after a task write
@@ -73,7 +73,7 @@ export function useTasks(t: Timer, opts: { width: number; theme: string; blocked
   const place = async () => {
     const pill = getCurrentWindow();
     const [pos, size, scale, monitor] = await Promise.all([pill.outerPosition(), pill.outerSize(), pill.scaleFactor(), currentMonitor()]);
-    const w = size.width - Math.round(2 * INSET * scale); // the window, not opts.width: the alarm grows it
+    const w = size.width - Math.round(2 * INSET * scale); // the window's width: the alarm grows it
     const h = Math.round(ui.height * scale);
     const area = monitor?.workArea;
     const tuck = Math.round(TUCK * scale);
@@ -108,14 +108,15 @@ export function useTasks(t: Timer, opts: { width: number; theme: string; blocked
     };
   }, [live, shown, tabReady]); // tabReady: at startup the tab's window may not exist yet (no tab above): again once it does
 
-  // Keep it on the pill as the pill is dragged, the tab grows, or the style changes the pill's width.
+  // Keep it on the pill as the tab grows. The pill's own moves and resizes (a drag, a style change, the
+  // alarm's grow) are followed below, only while the tab is out: a hidden tab is placed as it shows.
   useEffect(() => {
     if (live && shown) latest.current.place().catch((e) => console.error("could not place the task tab", e));
-  }, [live, shown, ui.height, ui.editing, opts.width]); // editing: typing activates the tab, which raises it
+  }, [live, shown, ui.height, ui.editing]); // editing: typing activates the tab, which raises it
   useEffect(() => {
     if (!live) return;
     const pill = getCurrentWindow();
-    const follow = () => void latest.current.place().catch(() => { });
+    const follow = () => void (shownRef.current && latest.current.place().catch(() => { }));
     const offs = [pill.onMoved(follow), pill.onResized(follow), pill.onScaleChanged(follow)];
     return () => offs.forEach((o) => o.then((off) => off()));
   }, [live]);

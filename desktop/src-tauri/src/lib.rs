@@ -294,6 +294,9 @@ pub fn run() {
         .plugin(
             tauri_plugin_window_state::Builder::new()
                 .with_state_flags(tauri_plugin_window_state::StateFlags::POSITION)
+                // The task tab is placed by the pill, never restored. Kept out of the plugin, it also
+                // stays out of the plugin's lock as it follows the pill (see save_positions).
+                .with_denylist(&["tasks"])
                 .build(),
         )
         // Updates from GitHub Releases, signed with the key in tauri.conf.json. See pill/useAutoUpdate.ts.

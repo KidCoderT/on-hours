@@ -124,7 +124,7 @@ function PillWindow() {
 
   // The task tab above the pill. Out of the way while the away bubble has the moment, and once done
   // for today. Not for the alarm: picking a task is a way back to work.
-  const tasks = useTasks({ ...timer, dayEnd }, { width, theme: settings.pillTheme, blocked: bubble !== null || doneHushed || !ready || loadFailed });
+  const tasks = useTasks(timer, { theme: settings.pillTheme, blocked: bubble !== null || doneHushed || !ready || loadFailed });
 
   // The tray's "Start / Pause". A ref, so the listener always calls the current toggle.
   const latest = useRef({ ...m, snooze, doneToday });

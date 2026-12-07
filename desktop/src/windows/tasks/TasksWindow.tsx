@@ -123,6 +123,7 @@ function TasksWindow() {
     setDraft(null);
   };
 
+  const title = (t: Task) => (t.note ? `${t.name} · ${t.note}` : t.name);
   const label = (t: Task) => (
     <span className="t-name">
       {t.name}
@@ -158,7 +159,7 @@ function TasksWindow() {
           disabled={done && full} title={done && full ? "4 tasks are open" : undefined}
           onClick={() => send({ do: done ? "untick" : "tick", id: t.id })} />
         {dot(t)}
-        <button type="button" className="t-pick" disabled={done} onClick={() => (send({ do: "pick", id: t.id }), setOpen(false))} title={t.note ? `${t.name} · ${t.note}` : t.name}>
+        <button type="button" className="t-pick" disabled={done} onClick={() => (send({ do: "pick", id: t.id }), setOpen(false))} title={title(t)}>
           {label(t)}
         </button>
         {started(t) && <span className="t-time">{fmtHMM(timeOf(t))}</span>}
@@ -170,19 +171,19 @@ function TasksWindow() {
     );
   };
 
+  const add = <button type="button" className="t-row t-ghost" onClick={() => startDraft({ id: "new", name: "", note: "" })}>{PLUS}Add a task</button>;
+
   // Folded: one strip. The task being worked on, or an invitation.
   const strip = cur ? (
     <div className="t-row" data-current="true">
       <button type="button" className="t-box" role="checkbox" aria-checked={false} aria-label={`Done: ${cur.name}`} onClick={() => send({ do: "tick", id: cur.id })} />
       {dot(cur)}
-      <button type="button" className="t-pick" onClick={() => setOpen(true)} title={cur.note ? `${cur.name} · ${cur.note}` : cur.name}>{label(cur)}</button>
+      <button type="button" className="t-pick" onClick={() => setOpen(true)} title={title(cur)}>{label(cur)}</button>
       <span className="t-time">{fmtHMM(timeOf(cur))}</span>
     </div>
   ) : openTasks.length ? (
     <button type="button" className="t-row t-ghost" onClick={() => setOpen(true)}>Pick a task</button>
-  ) : (
-    <button type="button" className="t-row t-ghost" onClick={() => startDraft({ id: "new", name: "", note: "" })}>{PLUS}Add a task</button>
-  );
+  ) : add;
 
   const list = (
     <>
@@ -192,9 +193,7 @@ function TasksWindow() {
       )}
       {draft?.id === "new" ? editor : full ? (
         <div className="t-row t-hint">Tick one off to add another</div>
-      ) : (
-        <button type="button" className="t-row t-ghost" onClick={() => startDraft({ id: "new", name: "", note: "" })}>{PLUS}Add a task</button>
-      )}
+      ) : add}
       {ticked.length > 0 && <div className="t-sep">Done today</div>}
       {ticked.map(row)}
     </>

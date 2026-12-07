@@ -26,7 +26,6 @@
     "core:window:allow-request-user-attention",
     "core:window:allow-set-ignore-cursor-events",
     "core:app:allow-set-app-theme",
-    "window-state:allow-save-window-state",
     "sql:default",
     "sql:allow-execute",
     "autostart:allow-enable",

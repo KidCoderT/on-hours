@@ -18,6 +18,18 @@ fn quit(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+/// Save where the windows are, now (the plugin alone saves only on a clean quit). Not the plugin's
+/// own saveWindowState: that runs off the main thread and holds the plugin's lock while it asks the
+/// main thread where each window is, and a window moving meanwhile (the task tab follows the pill)
+/// waits for that lock on the main thread: both wait forever, the app hangs. A sync command runs on
+/// the main thread, so a save and a move never overlap.
+#[cfg(desktop)]
+#[tauri::command]
+fn save_positions(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_window_state::{AppHandleExt, StateFlags};
+    app.save_window_state(StateFlags::POSITION).map_err(|e| e.to_string())
+}
+
 /// Move and resize a window in one go, so an animated grow doesn't wobble between two IPC calls.
 /// Physical pixels; the pill's alarm grow (pill/useFitWindow.ts) calls it once per frame.
 /// `label`: another window to move (the task tab, placed by the pill); the calling one if absent.
@@ -298,7 +310,7 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![quit, save_download, set_hotkey, set_bounds, away::away, away::input_now])
+        .invoke_handler(tauri::generate_handler![quit, save_download, set_hotkey, set_bounds, save_positions, away::away, away::input_now])
         .setup(|_app| {
             #[cfg(desktop)]
             {

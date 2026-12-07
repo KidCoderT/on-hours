@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { currentMonitor, getCurrentWindow, PhysicalPosition, PhysicalSize } from "@tauri-apps/api/window";
-import { saveWindowState, StateFlags } from "@tauri-apps/plugin-window-state";
 import { positionPinned } from "../hooks/useWindowPosition";
 
 /** The pill's height in CSS px at zoom 1, as in tauri.conf.json. */
@@ -54,7 +53,7 @@ async function fit(cssWidth: number, cssHeight: number, anchor: "none" | "right"
     await win.setPosition(stranded);
     pos = stranded;
     keepHome(null);
-    await saveWindowState(StateFlags.POSITION);
+    await invoke("save_positions");
   }
   const w = Math.round(cssWidth * scale);
   const h = Math.round(cssHeight * scale);
@@ -89,7 +88,7 @@ async function fit(cssWidth: number, cssHeight: number, anchor: "none" | "right"
   }
   if (!growing && h === Math.round(PILL_HEIGHT * scale)) {
     positionPinned.current = false;
-    await saveWindowState(StateFlags.POSITION);
+    await invoke("save_positions");
   }
 }
 

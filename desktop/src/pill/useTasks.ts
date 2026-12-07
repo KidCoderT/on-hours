@@ -3,7 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { currentMonitor, getCurrentWindow, Window } from "@tauri-apps/api/window";
 import { addTask, deleteTask, editTask, taskMsBetween, tasksFor, tickTask, untickTask, MAX_OPEN_TASKS, type Task } from "../lib/db";
-import { ACT, HIDE, OUT_MS, TUCK, NAME_MAX, NOTE_MAX, SHOW, UI, type TasksAct, type TasksShow, type TasksUi } from "../lib/tasks";
+import { ACT, HIDE, OUT_MS, TUCK, NAME_MAX, NOTE_MAX, READY, SHOW, UI, type TasksAct, type TasksShow, type TasksUi } from "../lib/tasks";
 
 /** Hover the pill this long before the "+ Add a task" tab shows: passing over it shows nothing. */
 const SHOW_MS = 250;
@@ -36,6 +36,7 @@ export function useTasks(t: Timer, opts: { width: number; theme: string; blocked
   const [hoverPill, setHoverPill] = useState(false);
   const [ui, setUi] = useState<TasksUi>({ hover: false, editing: false, height: 30 });
   const [shown, setShown] = useState(false);
+  const [tabReady, setTabReady] = useState(0); // bumped when the tab (re)loads: send it everything again
   const [below, setBelow] = useState(false);
   const live = isTauri();
   const shownRef = useRef(false);
@@ -105,7 +106,7 @@ export function useTasks(t: Timer, opts: { width: number; theme: string; blocked
     return () => {
       stale = true;
     };
-  }, [live, shown]);
+  }, [live, shown, tabReady]); // tabReady: at startup the tab's window may not exist yet (no tab above): again once it does
 
   // Keep it on the pill as the pill is dragged, the tab grows, or the style changes the pill's width.
   useEffect(() => {
@@ -124,7 +125,7 @@ export function useTasks(t: Timer, opts: { width: number; theme: string; blocked
     if (!live || !shown) return;
     const show: TasksShow = { tasks, ms, current: t.openTask, liveFrom: t.openStart === null ? null : Math.max(t.openStart, t.todayFrom), full: open >= MAX_OPEN_TASKS, theme: opts.theme, below };
     emitTo("tasks", SHOW, show).catch((e) => console.error("could not update the task tab", e));
-  }, [live, shown, tasks, ms, t.openTask, t.openStart, t.todayFrom, open, opts.theme, below]);
+  }, [live, shown, tasks, ms, t.openTask, t.openStart, t.todayFrom, open, opts.theme, below, tabReady]);
 
   // The tab's clicks. Text is checked here too: the tab is ours, but the DB keeps the limits.
   const act = async (a: TasksAct) => {
@@ -160,6 +161,7 @@ export function useTasks(t: Timer, opts: { width: number; theme: string; blocked
     const offs = [
       pill.listen<TasksAct>(ACT, (e) => void acts.current(e.payload).catch((err) => console.error("task change failed", err))),
       pill.listen<TasksUi>(UI, (e) => setUi(e.payload)),
+      pill.listen(READY, () => setTabReady((n) => n + 1)),
     ];
     return () => offs.forEach((o) => o.then((off) => off()));
   }, [live]);

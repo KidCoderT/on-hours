@@ -4,7 +4,7 @@ import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Task } from "../../lib/db";
 import { fmtHMM } from "../../lib/format";
-import { ACT, HIDE, NAME_MAX, NOTE_MAX, SHOW, TASK_COLORS, UI, type TasksAct, type TasksShow, type TasksUi } from "../../lib/tasks";
+import { ACT, HIDE, NAME_MAX, NOTE_MAX, READY, SHOW, TASK_COLORS, UI, type TasksAct, type TasksShow, type TasksUi } from "../../lib/tasks";
 import "./tasks.css";
 
 /** Off the tab this long with the list open (and not typing): it folds back to the strip. */
@@ -62,6 +62,7 @@ function TasksWindow() {
         setHover(false);
       }),
     ];
+    Promise.all(offs).then(() => emitTo("main", READY)).catch((e) => console.error("could not reach the pill", e));
     return () => offs.forEach((o) => o.then((off) => off()));
   }, []);
 

@@ -39,3 +39,5 @@ export const SHOW = "tasks-show";
 export const HIDE = "tasks-hide";
 export const ACT = "tasks-act";
 export const UI = "tasks-ui";
+/** Tab → pill: listening now. The tab loads after the pill, so a SHOW sent before this is lost. */
+export const READY = "tasks-ready";

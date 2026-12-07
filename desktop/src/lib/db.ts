@@ -12,7 +12,7 @@ const dateSpan = (day: number) => [+dateOf(day), +addDays(dateOf(day), 1)];
 // so every window shares that one connection. File: %APPDATA%/com.tejas.on-hours/on-hours.db
 export const db = Database.get("sqlite:on-hours.db");
 
-export type Session = { id: number; start_ms: number; end_ms: number; open: number };
+export type Session = { id: number; start_ms: number; end_ms: number; open: number; task_id?: number | null };
 
 /* ---------- sessions ---------- */
 
@@ -31,8 +31,9 @@ export const firstSessionStart = async () =>
 export const lastSessionEnd = async () =>
   (await db.select<{ t: number | null }[]>("SELECT MAX(end_ms) AS t FROM sessions WHERE open = 0"))[0]?.t ?? null;
 
-export const startSession = (now = Date.now()) =>
-  db.execute("INSERT INTO sessions (start_ms, end_ms, open) VALUES ($1, $2, 1)", [now, now]);
+/** Start the timer at `now` on `taskId` (null: untagged, as plain play always is). */
+export const startSession = (now = Date.now(), taskId: number | null = null, conn: Conn = db) =>
+  conn.execute("INSERT INTO sessions (start_ms, end_ms, open, task_id) VALUES ($1, $2, 1, $3)", [now, now, taskId]);
 
 /** A running session whose last heartbeat is this old wasn't running: the PC slept, crashed or shut down. */
 export const STALE_MS = 2 * 60_000;
@@ -191,6 +192,75 @@ export async function setDayGoal(day: number, ms: number, conn: Conn = db) {
 /** Each day's goal for the work days in [from, to), keyed by the day's date (local midnight). */
 export const goalsBetween = async (from: number, to: number, conn: Pick<Database, "select"> = db) =>
   new Map((await conn.select<{ day_ms: number; goal_ms: number }[]>("SELECT * FROM day_goal WHERE day_ms >= $1 AND day_ms < $2 ORDER BY day_ms", [+dateOf(from), +dateOf(to)])).map((r) => [+dateOf(r.day_ms), r.goal_ms]));
+
+/* ---------- tasks ---------- */
+
+export type Task = { id: number; name: string; note: string; color: number; made_ms: number; done_ms: number | null };
+type Sel = Pick<Database, "select">;
+
+/** Open (unticked) tasks allowed at once. Ticked ones don't count. */
+export const MAX_OPEN_TASKS = 4;
+const ROOM = `(SELECT COUNT(*) FROM tasks WHERE done_ms IS NULL) < ${MAX_OPEN_TASKS}`;
+// A colour for the name: the one any other task with that name (any case) has; else the one fewest
+// open tasks use, then fewest tasks ever, then the lowest. `self`: the task being renamed, left out.
+// In every statement, $1, $2, … first appear in order: bun:sqlite (the tests) numbers `$n` that way.
+const color = (name: string, self: string) => `COALESCE(
+  (SELECT color FROM tasks WHERE name = ${name} COLLATE NOCASE AND id IS NOT ${self} LIMIT 1),
+  (WITH RECURSIVE p(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM p WHERE i < 7)
+   SELECT i FROM p ORDER BY
+     (SELECT COUNT(*) FROM tasks WHERE color = i AND done_ms IS NULL AND id IS NOT ${self}),
+     (SELECT COUNT(*) FROM tasks WHERE color = i AND id IS NOT ${self}), i LIMIT 1))`;
+
+/** Open tasks, then those ticked since `since` (today's start), oldest first in each. */
+export const tasksFor = (since: number, conn: Sel = db) =>
+  conn.select<Task[]>("SELECT * FROM tasks WHERE done_ms IS NULL OR done_ms >= $1 ORDER BY done_ms IS NOT NULL, done_ms, id", [since]);
+
+/** Every task, for naming and colouring history. */
+export const allTasks = (conn: Sel = db) => conn.select<Task[]>("SELECT * FROM tasks ORDER BY id");
+
+/** A new open task. False: 4 are already open, nothing saved. */
+export const addTask = async (name: string, note: string, now: number, conn: Conn = db) =>
+  (await conn.execute(`INSERT INTO tasks (name, note, color, made_ms) SELECT $1, $2, ${color("$1", "$3")}, $4 WHERE ${ROOM}`, [name, note, null, now])).rowsAffected > 0;
+
+/** Rename or re-note a task. A new name takes that name's colour (or a fresh one); a case change keeps it. */
+export const editTask = (id: number, name: string, note: string, conn: Conn = db) =>
+  conn.execute(`UPDATE tasks SET color = CASE WHEN name = $1 COLLATE NOCASE THEN color ELSE ${color("$1", "$2")} END, name = $1, note = $3 WHERE id = $2`, [name, id, note]);
+
+export const tickTask = (id: number, now: number, conn: Conn = db) =>
+  conn.execute("UPDATE tasks SET done_ms = $1 WHERE id = $2 AND done_ms IS NULL", [now, id]);
+
+/** Open a ticked task again. False: 4 are already open. */
+export const untickTask = async (id: number, conn: Conn = db) =>
+  (await conn.execute(`UPDATE tasks SET done_ms = NULL WHERE id = $1 AND done_ms IS NOT NULL AND ${ROOM}`, [id])).rowsAffected > 0;
+
+/** Delete a task. Its sessions stay and become untagged. */
+export async function deleteTask(id: number, conn: Conn = db) {
+  await conn.execute("UPDATE sessions SET task_id = NULL WHERE task_id = $1", [id]);
+  await conn.execute("DELETE FROM tasks WHERE id = $1", [id]);
+}
+
+/**
+ * Carry on working, now on `taskId` (null: untagged). A running session under MIN_SESSION_MS old is
+ * just re-tagged, so a quick re-pick leaves no blip. Otherwise it closes at `now` and a new one opens
+ * at `now`: no gap, so the day's total and the nagging never see a pause.
+ * "stale": the session had gone stale (the PC slept) and was closed at its last heartbeat instead.
+ */
+export async function switchTask(now: number, taskId: number | null, conn: Conn = db): Promise<"retagged" | "split" | "stale"> {
+  const retag = await conn.execute("UPDATE sessions SET task_id = $1 WHERE open = 1 AND $2 - start_ms < $3 AND $2 - end_ms < $4", [taskId, now, MIN_SESSION_MS, STALE_MS]);
+  if (retag.rowsAffected) return "retagged";
+  if (!(await touchOpen(now, true, conn))) return "stale";
+  await startSession(now, taskId, conn);
+  return "split";
+}
+
+/** Finished time per task (null: untagged) in [from, to), clipped to it. The running session is left out. */
+export const taskMsBetween = async (from: number, to: number, conn: Sel = db) =>
+  new Map(
+    (await conn.select<{ task_id: number | null; ms: number }[]>(
+      "SELECT task_id, SUM(-MAX(start_ms, $1) + MIN(end_ms, $2)) AS ms FROM sessions WHERE open = 0 AND end_ms > $1 AND start_ms < $2 GROUP BY task_id",
+      [from, to],
+    )).map((r) => [r.task_id, r.ms]),
+  );
 
 /* ---------- editing history (Settings) ---------- */
 

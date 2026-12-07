@@ -6,6 +6,7 @@ import PillWindow from "./pill/PillWindow";
 import BubbleWindow from "./windows/bubble/BubbleWindow";
 import ConfettiWindow from "./windows/confetti/ConfettiWindow";
 import SettingsWindow from "./windows/settings/SettingsWindow";
+import TasksWindow from "./windows/tasks/TasksWindow";
 import { applyTheme, getTheme } from "./lib/theme";
 import "./styles/tokens.css";
 
@@ -22,7 +23,7 @@ void themeRestored.finally(() => {
 const label = isTauri()
   ? getCurrentWindow().label
   : new URLSearchParams(location.search).get("window");
-const View = label === "settings" ? SettingsWindow : label === "bubble" ? BubbleWindow : label === "confetti" ? ConfettiWindow : PillWindow;
+const View = label === "settings" ? SettingsWindow : label === "bubble" ? BubbleWindow : label === "confetti" ? ConfettiWindow : label === "tasks" ? TasksWindow : PillWindow;
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode><View /></React.StrictMode>,

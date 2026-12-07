@@ -3,7 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow, Window } from "@tauri-apps/api/window";
 import { ANSWER, COUNT_LABELS, hideBubble, placeBubble, showBubble, stretchLabels, type BubbleAnswer } from "../lib/bubble";
 import { awayStep } from "../lib/away";
-import { addExtra, clearExtra, setDayGoal, endBreak, extraFor, heartbeat, lastBreak, lastClosedSession, lastSessionEnd, pauseSession, recoverOpenSession, reopenSession, sessionsBetween, STALE_MS, startBreak, startSession } from "../lib/db";
+import { addExtra, clearExtra, setDayGoal, endBreak, extraFor, heartbeat, lastBreak, lastClosedSession, lastSessionEnd, pauseSession, recoverOpenSession, reopenSession, sessionsBetween, STALE_MS, startBreak, startSession, switchTask } from "../lib/db";
 import { fixture } from "../lib/fixture";
 import { fmtTime } from "../lib/format";
 import type { Settings } from "../lib/settings";
@@ -18,7 +18,7 @@ const STRETCH_ASK_DELAY_MS = 1_200;
 type AwayCheck = { idle_ms: number; locked: boolean };
 const checkAway = () => invoke<AwayCheck>("away").catch(() => null);
 /** The session an away-pause closed, until the person answers whether that time was work. */
-type AwaySession = { id: number; start: number; end: number };
+type AwaySession = { id: number; start: number; end: number; task: number | null };
 /** What the away bubble is showing. `from`: the last input before the check-in. */
 type Bubble =
   | { kind: "check"; from: number }
@@ -37,6 +37,8 @@ export function useTimer(settings: Settings, settingsLoaded: boolean) {
   const [extraMs, setExtraMs] = useState(0); // today's stretch: added to the goal, just for today
   const [loadedDay, setLoadedDay] = useState<number | null>(null); // the day baseMs and extraMs are for
   const [openStart, setOpenStart] = useState<number | null>(null); // running session's start
+  // The task being worked on (null: untagged). Kept through a pause, so play carries on with it.
+  const [openTask, setOpenTask] = useState<number | null>(null);
   const [pausedSince, setPausedSince] = useState<number | null>(null); // end of the last session
   const [now, setNow] = useState(Date.now());
   const [launchedAt] = useState(Date.now);
@@ -88,6 +90,7 @@ export function useTimer(settings: Settings, settingsLoaded: boolean) {
     (async () => {
       const open = await recoverOpenSession();
       setOpenStart(open?.start_ms ?? null);
+      setOpenTask(open ? (open.task_id ?? null) : ((await lastClosedSession())?.task_id ?? null));
       if (!open) setPausedSince(await lastSessionEnd());
       const b = await lastBreak(); // a restart mid-break carries on with it
       if (b) setBrk({ start: b.start_ms, end: b.end_ms });
@@ -221,9 +224,41 @@ export function useTimer(settings: Settings, settingsLoaded: boolean) {
         return;
       }
       if (onBreak) await stopBreak(t);
-      await startSession(t);
+      await startSession(t, openTask); // carries on with the task, if one is picked
       setOpenStart(t);
     });
+
+  /**
+   * Work on `taskId` (null: untagged) from now. Running: switch with no gap (db.ts switchTask).
+   * Paused or on a break: start the timer on it. Paused with no task: just drop the task.
+   */
+  const work = (taskId: number | null) =>
+    write(async (t) => {
+      if (!running && taskId === null) return setOpenTask(null);
+      say(null);
+      if (!running) {
+        if (onBreak) await stopBreak(t);
+        await startSession(t, taskId);
+        setOpenStart(t);
+        setOpenTask(taskId);
+        return;
+      }
+      const r = await switchTask(t, taskId);
+      if (r === "stale") {
+        setOpenStart(null);
+        setPausedSince(await lastSessionEnd());
+      } else {
+        if (r === "split") {
+          setBaseMs((b) => b + Math.max(0, t - Math.max(openStart!, today.from)));
+          setOpenStart(t);
+        }
+        setOpenTask(taskId);
+      }
+      setSynced((n) => n + 1);
+    });
+
+  /** A task was deleted (its sessions are untagged now, db.ts deleteTask) or is gone: stop carrying it. */
+  const forgetTask = (id: number) => setOpenTask((t) => (t === id ? null : t));
 
   /** A planned break of `ms`. Pauses first if running; the break starts only once that is saved. */
   const takeBreak = (ms: number) =>
@@ -270,7 +305,7 @@ export function useTimer(settings: Settings, settingsLoaded: boolean) {
     }
     if (!(await pause(end))) return null;
     const s = await lastClosedSession();
-    return s && s.end_ms === end ? { id: s.id, start: s.start_ms, end } : null; // otherwise dropped as a misclick
+    return s && s.end_ms === end ? { id: s.id, start: s.start_ms, end, task: s.task_id ?? null } : null; // otherwise dropped as a misclick
   };
 
   const say = (b: Bubble | null, how: "drop" | "quiet" = "drop") => {
@@ -340,10 +375,11 @@ export function useTimer(settings: Settings, settingsLoaded: boolean) {
           // until the reload below lands (and could even set off the goal's confetti).
           setBaseMs((x) => x - trimmedTotal([{ start_ms: b.away.start, end_ms: b.away.end }], today.from, today.to));
           setOpenStart(b.away.start);
+          setOpenTask(b.away.task);
           setSynced((n) => n + 1); // the reopened session leaves today's finished total
         } else {
           // "Start now": the away time stays out, and work starts from here.
-          await startSession(t);
+          await startSession(t, openTask);
           setOpenStart(t);
         }
       });
@@ -435,8 +471,10 @@ export function useTimer(settings: Settings, settingsLoaded: boolean) {
       bubble: null, elapsed: fixture.elapsedMs, running: fixture.running, done: fixture.elapsedMs >= settings.dailyGoalMs, pausedMs: fixture.pausedMs,
       target: settings.dailyGoalMs + ("extraMs" in fixture ? fixture.extraMs : 0), known: true, nag: fixture.pausedMs, away: false, quiet: false, restDay: false, dayEnd: 0,
       onBreak: left > 0, breakLeftMs: left, sinceBreakMs: null, ready: true, saveFailed: false, loadFailed: false, retry: idle, toggle: idle, takeBreak: idle, endBreakNow: idle, stretch: idle,
+      openTask: null, openStart: null, todayFrom: 0, synced: 0, work: idle, forgetTask: () => { },
     };
   }
 
-  return { bubble: bubbleKind, elapsed, running, done, target, known, pausedMs, nag, away, quiet, restDay, dayEnd: today.to, onBreak, breakLeftMs, sinceBreakMs, ready, saveFailed, loadFailed, retry, toggle, takeBreak, endBreakNow, stretch };
+  return { bubble: bubbleKind, elapsed, running, done, target, known, pausedMs, nag, away, quiet, restDay, dayEnd: today.to, onBreak, breakLeftMs, sinceBreakMs, ready, saveFailed, loadFailed, retry, toggle, takeBreak, endBreakNow, stretch,
+    openTask, openStart, todayFrom: today.from, synced, work, forgetTask };
 }

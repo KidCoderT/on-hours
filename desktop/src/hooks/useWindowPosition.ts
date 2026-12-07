@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { isTauri } from "@tauri-apps/api/core";
-import { saveWindowState, StateFlags } from "@tauri-apps/plugin-window-state";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 
 /** Set while the alarm has the pill grown: that position is temporary and must not be saved. */
 export const positionPinned = { current: false };
@@ -17,7 +16,7 @@ export function useWindowPosition() {
     let timer: ReturnType<typeof setTimeout>;
     const unlisten = getCurrentWindow().onMoved(() => {
       clearTimeout(timer);
-      timer = setTimeout(() => !positionPinned.current && saveWindowState(StateFlags.POSITION), 500);
+      timer = setTimeout(() => !positionPinned.current && void invoke("save_positions").catch((e) => console.error("could not save the window position", e)), 500);
     });
 
     return () => {

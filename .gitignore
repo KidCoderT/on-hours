@@ -1,1 +1,4 @@
 scripts/shots/out/
+
+# Agent checkouts
+.claude/worktrees/

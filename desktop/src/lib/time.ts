@@ -70,6 +70,19 @@ export const atWorkDay = (day: Date, hhmm: string, dayStart: string) => {
 export const overlapsAny = (spans: { id: number; start_ms: number; end_ms: number }[], start: number, end: number, except?: number) =>
   spans.some((s) => s.id !== except && s.start_ms < end && start < s.end_ms);
 
+/** Dragging on the timeline moves in steps of this. */
+export const SNAP_MS = 5 * 60_000;
+
+/**
+ * The span while one edge is dragged to `t` and the other stays at `fixed`: snapped, kept inside
+ * [min, max] (the neighbouring sessions), and turned around when dragged past the fixed edge.
+ * null: shorter than one step.
+ */
+export const dragSpan = (t: number, fixed: number, min: number, max: number) => {
+  const at = Math.min(max, Math.max(min, Math.round(t / SNAP_MS) * SNAP_MS));
+  return Math.abs(at - fixed) < SNAP_MS ? null : { start: Math.min(at, fixed), end: Math.max(at, fixed) };
+};
+
 /** Time worked inside [from, to): sessions crossing the edges are trimmed, never split. */
 export const trimmedTotal = (sessions: Span[], from: number, to: number) =>
   sessions.reduce((sum, s) => sum + Math.max(0, Math.min(s.end_ms, to) - Math.max(s.start_ms, from)), 0);

@@ -198,9 +198,8 @@ export const goalsBetween = async (from: number, to: number, conn: Pick<Database
 export type Task = { id: number; name: string; note: string; color: number; made_ms: number; done_ms: number | null };
 type Sel = Pick<Database, "select">;
 
-/** Open (unticked) tasks allowed at once. Ticked ones don't count. */
-export const MAX_OPEN_TASKS = 4;
-const ROOM = `(SELECT COUNT(*) FROM tasks WHERE done_ms IS NULL) < ${MAX_OPEN_TASKS}`;
+// Under the "Open tasks" setting, checked in the same statement as the write. Ticked ones don't count.
+const room = (max: string) => `(SELECT COUNT(*) FROM tasks WHERE done_ms IS NULL) < ${max}`;
 // A colour for the name: the one any other task with that name (any case) has; else the one fewest
 // open tasks use, then fewest tasks ever, then the lowest. `self`: the task being renamed, left out.
 // In every statement, $1, $2, … first appear in order: bun:sqlite (the tests) numbers `$n` that way.
@@ -218,9 +217,9 @@ export const tasksFor = (since: number, conn: Sel = db) =>
 /** Every task, for naming and colouring history. */
 export const allTasks = (conn: Sel = db) => conn.select<Task[]>("SELECT * FROM tasks ORDER BY id");
 
-/** A new open task. False: 4 are already open, nothing saved. */
-export const addTask = async (name: string, note: string, now: number, conn: Conn = db) =>
-  (await conn.execute(`INSERT INTO tasks (name, note, color, made_ms) SELECT $1, $2, ${color("$1", "$3")}, $4 WHERE ${ROOM}`, [name, note, null, now])).rowsAffected > 0;
+/** A new open task. False: `max` are already open, nothing saved. */
+export const addTask = async (name: string, note: string, now: number, max: number, conn: Conn = db) =>
+  (await conn.execute(`INSERT INTO tasks (name, note, color, made_ms) SELECT $1, $2, ${color("$1", "$3")}, $4 WHERE ${room("$5")}`, [name, note, null, now, max])).rowsAffected > 0;
 
 /** Rename or re-note a task. A new name takes that name's colour (or a fresh one); a case change keeps it. */
 export const editTask = (id: number, name: string, note: string, conn: Conn = db) =>
@@ -229,28 +228,36 @@ export const editTask = (id: number, name: string, note: string, conn: Conn = db
 export const tickTask = (id: number, now: number, conn: Conn = db) =>
   conn.execute("UPDATE tasks SET done_ms = $1 WHERE id = $2 AND done_ms IS NULL", [now, id]);
 
-/** Open a ticked task again. False: 4 are already open. */
-export const untickTask = async (id: number, conn: Conn = db) =>
-  (await conn.execute(`UPDATE tasks SET done_ms = NULL WHERE id = $1 AND done_ms IS NOT NULL AND ${ROOM}`, [id])).rowsAffected > 0;
+/** Open a ticked task again. False: `max` are already open. */
+export const untickTask = async (id: number, max: number, conn: Conn = db) =>
+  (await conn.execute(`UPDATE tasks SET done_ms = NULL WHERE id = $1 AND done_ms IS NOT NULL AND ${room("$2")}`, [id, max])).rowsAffected > 0;
 
-/** Delete a task. Its sessions stay and become untagged. */
-export async function deleteTask(id: number, conn: Conn = db) {
-  await conn.execute("UPDATE sessions SET task_id = NULL WHERE task_id = $1", [id]);
-  await conn.execute("DELETE FROM tasks WHERE id = $1", [id]);
-}
+/** Delete a task. Its sessions stay and become untagged: ON DELETE SET NULL (sqlx turns foreign keys on). */
+export const deleteTask = (id: number, conn: Conn = db) => conn.execute("DELETE FROM tasks WHERE id = $1", [id]);
 
 /**
  * Carry on working, now on `taskId` (null: untagged). A running session under MIN_SESSION_MS old is
  * just re-tagged, so a quick re-pick leaves no blip. Otherwise it closes at `now` and a new one opens
- * at `now`: no gap, so the day's total and the nagging never see a pause.
- * "stale": the session had gone stale (the PC slept) and was closed at its last heartbeat instead.
+ * at `now`: no gap, so the day's total and the nagging never see a pause. One statement, so a failure
+ * can't leave the old one closed and nothing running.
+ * The session had gone stale (the PC slept): it is closed at its last heartbeat instead, and a picked
+ * task starts a new one ("restarted"); with none picked nothing runs ("stale").
  */
-export async function switchTask(now: number, taskId: number | null, conn: Conn = db): Promise<"retagged" | "split" | "stale"> {
+export async function switchTask(now: number, taskId: number | null, conn: Conn = db): Promise<"retagged" | "split" | "restarted" | "stale"> {
   const retag = await conn.execute("UPDATE sessions SET task_id = $1 WHERE open = 1 AND $2 - start_ms < $3 AND $2 - end_ms < $4", [taskId, now, MIN_SESSION_MS, STALE_MS]);
   if (retag.rowsAffected) return "retagged";
-  if (!(await touchOpen(now, true, conn))) return "stale";
+  const split = await conn.execute(
+    `INSERT INTO sessions (id, start_ms, end_ms, open, task_id)
+     SELECT id, start_ms, $1, 0, task_id FROM sessions WHERE open = 1 AND $1 - end_ms < $2
+     UNION ALL SELECT NULL, $1, $1, 1, $3 FROM sessions WHERE open = 1 AND $1 - end_ms < $2
+     ON CONFLICT(id) DO UPDATE SET end_ms = excluded.end_ms, open = excluded.open`,
+    [now, STALE_MS, taskId],
+  );
+  if (split.rowsAffected) return "split";
+  await touchOpen(now, true, conn);
+  if (taskId === null) return "stale";
   await startSession(now, taskId, conn);
-  return "split";
+  return "restarted";
 }
 
 /** Finished time per task (null: untagged) in [from, to), clipped to it. The running session is left out. */
@@ -266,21 +273,28 @@ export const taskMsBetween = async (from: number, to: number, conn: Sel = db) =>
 
 // No other session in [$1, $2), checked in the same statement as the write. The running one reaches
 // to now, past any end the editor accepts, so it overlaps whatever ends after it started.
-const FREE = "NOT EXISTS (SELECT 1 FROM sessions WHERE id IS NOT $3 AND start_ms < $2 AND (open = 1 OR end_ms > $1))";
+const free = (except: string) => `NOT EXISTS (SELECT 1 FROM sessions WHERE id IS NOT ${except} AND start_ms < $2 AND (open = 1 OR end_ms > $1))`;
 
 /** Add a finished session by hand. False: it overlaps another session, nothing saved. */
-export const addSession = async (start: number, end: number, conn: Conn = db) =>
-  (await conn.execute(`INSERT INTO sessions (start_ms, end_ms, open) SELECT $1, $2, 0 WHERE ${FREE}`, [start, end, null])).rowsAffected > 0;
+export const addSession = async (start: number, end: number, taskId: number | null = null, conn: Conn = db) =>
+  (await conn.execute(`INSERT INTO sessions (start_ms, end_ms, open, task_id) SELECT $1, $2, 0, $3 WHERE ${free("NULL")}`, [start, end, taskId])).rowsAffected > 0;
 
-/** Change a finished session's times. The running one is the timer's: never touched here. False: not saved. */
-export const editSession = async (id: number, start: number, end: number, conn: Conn = db) =>
-  (await conn.execute(`UPDATE sessions SET start_ms = $1, end_ms = $2 WHERE id = $3 AND open = 0 AND ${FREE}`, [start, end, id])).rowsAffected > 0;
+/** Change a finished session's times and task. The running one is the timer's: never touched here. False: not saved. */
+export const editSession = async (id: number, start: number, end: number, taskId: number | null, conn: Conn = db) =>
+  (await conn.execute(`UPDATE sessions SET start_ms = $1, end_ms = $2, task_id = $3 WHERE id = $4 AND open = 0 AND ${free("$4")}`, [start, end, taskId, id])).rowsAffected > 0;
+
+/** Say what a finished session was spent on (null: untagged). */
+export const setSessionTask = (id: number, taskId: number | null, conn: Conn = db) =>
+  conn.execute("UPDATE sessions SET task_id = $1 WHERE id = $2 AND open = 0", [taskId, id]);
 
 /** Delete a finished session. */
 export const deleteSession = (id: number, conn: Conn = db) => conn.execute("DELETE FROM sessions WHERE id = $1 AND open = 0", [id]);
 
-/** Every finished session, oldest first: the CSV export. */
-export const allSessions = () => db.select<Session[]>("SELECT * FROM sessions WHERE open = 0 ORDER BY start_ms");
+/** Every finished session with its task, oldest first: the CSV export. */
+export const allSessions = (conn: Pick<Database, "select"> = db) =>
+  conn.select<(Session & { task: string | null; note: string | null })[]>(
+    "SELECT s.*, t.name AS task, t.note FROM sessions s LEFT JOIN tasks t ON t.id = s.task_id WHERE s.open = 0 ORDER BY s.start_ms",
+  );
 
 /** A full copy of the database at `path` (SQLite's own consistent snapshot, safe while running). */
 export const backupTo = (path: string) => db.execute(`VACUUM INTO '${path.replace(/'/g, "''")}'`);

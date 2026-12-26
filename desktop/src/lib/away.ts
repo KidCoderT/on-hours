@@ -7,6 +7,8 @@ export const BACK_MS = 3_000;
 /** "Welcome back" and "push some more?" wait this long for an answer, then go: a No. */
 export const ANSWER_WAIT_MS = 60_000;
 
+/** check: "still there?" (timer running). paused: away long enough to pause. count: back, count it?
+ * stretch: goal met, push some more today? */
 export type BubbleKind = "check" | "paused" | "count" | "stretch";
 export type AwayEffect =
   | { do: "hide"; how: "quiet" | "drop" } // quiet: it fades, the answer doesn't matter; drop: a No

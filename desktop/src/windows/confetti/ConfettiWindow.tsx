@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useRecordingVisibility } from "../../hooks/useRecordingVisibility";
+import { useSettings } from "../../hooks/useSettings";
 import { BURST, drawBurst, type Burst } from "../../lib/confetti";
 
 /**
@@ -10,6 +12,7 @@ import { BURST, drawBurst, type Burst } from "../../lib/confetti";
  */
 function ConfettiWindow() {
   const canvas = useRef<HTMLCanvasElement>(null);
+  useRecordingVisibility(useSettings());
 
   useEffect(() => {
     let cancel = () => {};

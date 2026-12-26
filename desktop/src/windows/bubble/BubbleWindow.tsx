@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useRecordingVisibility } from "../../hooks/useRecordingVisibility";
+import { useSettings } from "../../hooks/useSettings";
 import { ANSWER, COUNT_LABELS, HIDE, SHOW, stretchLabels, type BubbleAnswer, type BubbleHide, type BubbleShow } from "../../lib/bubble";
 import "./bubble.css";
 
@@ -15,6 +17,7 @@ type Phase = "in" | "drop" | "quiet";
 function BubbleWindow() {
   const [bubble, setBubble] = useState<BubbleShow | null>(preview);
   const [phase, setPhase] = useState<Phase>("in");
+  useRecordingVisibility(useSettings());
 
   useEffect(() => {
     if (!isTauri()) return;

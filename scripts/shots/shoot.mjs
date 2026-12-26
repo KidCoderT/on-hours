@@ -57,7 +57,7 @@ const problems = [];
 async function openPage(colorScheme, viewport, url, ready) {
   const ctx = await browser.newContext({ colorScheme, viewport, deviceScaleFactor: 1, reducedMotion: "no-preference" });
   const page = await ctx.newPage();
-  await page.clock.install({ time: NOW });
+  await page.clock.install({ time: +NOW - 60_000 }); // before NOW: on a slow PC the clock is already past it when paused
   await page.clock.pauseAt(NOW);
   await page.goto(base + url);
   await page.waitForSelector(ready);
@@ -120,10 +120,10 @@ for (const theme of PILL_THEMES) {
   await ctx.close();
 }
 
-// 3. Settings window in each theme's palette and font, both modes, both chart views.
+// 3. Settings window in each theme's palette and font, both modes, every chart view.
 for (const theme of PILL_THEMES) {
   for (const mode of MODES) {
-    for (const view of ["totals", "timeline"]) {
+    for (const view of ["totals", "timeline", "tasks"]) {
       const ready = `html[data-app-theme="${theme}"] main.settings`;
       const { ctx, page } = await openPage(mode, HISTORY, `?window=settings&fixture=running-under&theme=${theme}`, ready);
       await page.evaluate((v) => localStorage.setItem("history-view", v), view);

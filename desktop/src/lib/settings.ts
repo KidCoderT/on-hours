@@ -17,6 +17,7 @@ export type Settings = {
   checkInMs: number; // no input this long while running: the bubble asks "still there?". 0 = off
   pauseAfterMs: number; // no input this long while running: pause at the last input. 0 = off
   stretchMs: number; // goal met while working: offer to push this much more today. 0 = never ask
+  maxTasks: number; // open (unticked) tasks allowed at once
   hotkey: string;
   restDays: number[]; // weekdays (0 = Sunday) with no reminders; a missed one isn't held against the week
   quietUntil: number; // ms: "Snooze" / "Done for today" from the menus. ponytail: app state kept in the settings table, for its sync and restart survival
@@ -35,6 +36,7 @@ export type SettingKey =
   | "check_in_min"
   | "pause_after_min"
   | "stretch_min"
+  | "max_tasks"
   | "hotkey"
   | "rest_days"
   | "quiet_until";
@@ -54,6 +56,7 @@ export const DEFAULT_SETTINGS: Settings = {
   checkInMs: 10 * MIN,
   pauseAfterMs: 20 * MIN,
   stretchMs: 30 * MIN,
+  maxTasks: 4,
   hotkey: "Ctrl+Alt+Shift+O",
   restDays: [],
   quietUntil: 0,
@@ -77,6 +80,8 @@ export const CHECK_IN_MIN = { min: 2, max: 60 };
 export const PAUSE_AFTER_MIN = { min: 5, max: 120 };
 /** Accepted range for "Stretch by", in minutes. 0 turns the question off. */
 export const STRETCH_MIN = { min: 5, max: 120 };
+/** Accepted range for "Open tasks". */
+export const MAX_TASKS = { min: 1, max: 16 };
 /** A whole number of minutes in range, or 0 (off), or the fallback. */
 const minutesOrOff = (raw: string | undefined, r: { min: number; max: number }, fallback: number) =>
   raw?.trim() === "0" ? 0 : int(raw, r.min, r.max, fallback / MIN) * MIN;
@@ -114,6 +119,7 @@ export function parseSettings(rows: Record<string, string | undefined>): Setting
     checkInMs: minutesOrOff(rows.check_in_min, CHECK_IN_MIN, d.checkInMs),
     pauseAfterMs: minutesOrOff(rows.pause_after_min, PAUSE_AFTER_MIN, d.pauseAfterMs),
     stretchMs: minutesOrOff(rows.stretch_min, STRETCH_MIN, d.stretchMs),
+    maxTasks: int(rows.max_tasks, MAX_TASKS.min, MAX_TASKS.max, d.maxTasks),
     hotkey: rows.hotkey === undefined ? d.hotkey : rows.hotkey.trim(), // a saved "" means the user turned it off
     restDays: [...new Set((rows.rest_days ?? "").split(",").filter((x) => /^[0-6]$/.test(x.trim())).map(Number))].sort(),
     quietUntil: int(rows.quiet_until, 0, Number.MAX_SAFE_INTEGER, 0),

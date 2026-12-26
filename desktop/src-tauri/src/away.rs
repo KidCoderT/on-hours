@@ -24,13 +24,9 @@ pub struct Input {
     key: bool,
 }
 
+#[cfg(windows)]
 #[tauri::command]
 pub fn input_now() -> Input {
-    input()
-}
-
-#[cfg(windows)]
-fn input() -> Input {
     use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
@@ -77,7 +73,8 @@ fn locked() -> bool {
 
 // Elsewhere: never idle, never locked, no input (the app ships for Windows only).
 #[cfg(not(windows))]
-fn input() -> Input {
+#[tauri::command]
+pub fn input_now() -> Input {
     Input { x: 0, y: 0, mouse: false, key: false }
 }
 #[cfg(not(windows))]

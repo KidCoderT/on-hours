@@ -23,7 +23,6 @@ fn quit(app: tauri::AppHandle) {
 /// main thread where each window is, and a window moving meanwhile (the task tab follows the pill)
 /// waits for that lock on the main thread: both wait forever, the app hangs. A sync command runs on
 /// the main thread, so a save and a move never overlap.
-#[cfg(desktop)]
 #[tauri::command]
 fn save_positions(app: tauri::AppHandle) -> Result<(), String> {
     use tauri_plugin_window_state::{AppHandleExt, StateFlags};
@@ -58,14 +57,12 @@ fn set_bounds(window: tauri::WebviewWindow, label: Option<String>, x: i32, y: i3
 }
 
 /// The one global hotkey (pause/resume), and the combo currently registered for it.
-#[cfg(desktop)]
 #[derive(Default)]
 struct Hotkey(std::sync::Mutex<Option<tauri_plugin_global_shortcut::Shortcut>>);
 
 /// Move the hotkey to `combo` (e.g. "Ctrl+Alt+Shift+O"); "" turns it off. Pressing it makes the
 /// pill toggle, exactly like the tray's Start / Pause. Errors are shown to the user as-is.
 /// The old combo is released only after the new one is taken, so a failure changes nothing.
-#[cfg(desktop)]
 #[tauri::command]
 fn set_hotkey(app: tauri::AppHandle, state: tauri::State<Hotkey>, combo: String) -> Result<(), String> {
     use tauri::Emitter;
@@ -98,7 +95,6 @@ fn set_hotkey(app: tauri::AppHandle, state: tauri::State<Hotkey>, combo: String)
 /// Open at login is on by default: turned on at the first launch of an installed build, once.
 /// A marker file records that it happened, so if the user turns it off in Settings it stays off.
 /// Windows holds the setting itself (see System in SettingsWindow.tsx); nothing goes in the DB.
-#[cfg(desktop)]
 fn autostart_once(app: &tauri::App) {
     use tauri::Manager;
     use tauri_plugin_autostart::ManagerExt;
@@ -119,10 +115,10 @@ fn autostart_once(app: &tauri::App) {
     }
 }
 
-#[cfg(desktop)]
-fn show_settings(app: &tauri::AppHandle) {
+/// Bring a window to the front, whatever state it was left in.
+fn reveal(app: &tauri::AppHandle, label: &str) {
     use tauri::Manager;
-    if let Some(w) = app.get_webview_window("settings") {
+    if let Some(w) = app.get_webview_window(label) {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
@@ -131,7 +127,6 @@ fn show_settings(app: &tauri::AppHandle) {
 
 /// The pill has no taskbar entry and no close button, so the tray is the way back to it.
 /// Left-click opens settings; right-click shows the menu.
-#[cfg(desktop)]
 fn tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -177,7 +172,7 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
                     let _ = w.set_always_on_top(true); // re-raise it if another app has covered it
                 }
             }
-            "settings" => show_settings(app),
+            "settings" => reveal(app, "settings"),
             // The pill pauses the running session, then calls `quit`. If its webview is stuck,
             // quit anyway after 2s: the tray must always be able to close the app.
             "quit" => {
@@ -200,7 +195,7 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
                 ..
             } = e
             {
-                show_settings(tray.app_handle());
+                reveal(tray.app_handle(), "settings");
             }
         })
         .build(app)?;
@@ -209,80 +204,27 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
 
 // Never edit a migration that has shipped; add the next version instead.
 fn migrations() -> Vec<tauri_plugin_sql::Migration> {
-    vec![
-        tauri_plugin_sql::Migration {
-            version: 1,
-            description: "init",
-            sql: include_str!("../migrations/0001_init.sql"),
-            kind: tauri_plugin_sql::MigrationKind::Up,
-        },
-        tauri_plugin_sql::Migration {
-            version: 2,
-            description: "week start",
-            sql: include_str!("../migrations/0002_start_day.sql"),
-            kind: tauri_plugin_sql::MigrationKind::Up,
-        },
-        tauri_plugin_sql::Migration {
-            version: 3,
-            description: "show in recordings",
-            sql: include_str!("../migrations/0003_show_in_recordings.sql"),
-            kind: tauri_plugin_sql::MigrationKind::Up,
-        },
-        tauri_plugin_sql::Migration {
-            version: 4,
-            description: "pill theme",
-            sql: include_str!("../migrations/0004_pill_theme.sql"),
-            kind: tauri_plugin_sql::MigrationKind::Up,
-        },
-        tauri_plugin_sql::Migration {
-            version: 5,
-            description: "breaks",
-            sql: include_str!("../migrations/0005_breaks.sql"),
-            kind: tauri_plugin_sql::MigrationKind::Up,
-        },
-        tauri_plugin_sql::Migration {
-            version: 6,
-            description: "pc on",
-            sql: include_str!("../migrations/0006_awake.sql"),
-            kind: tauri_plugin_sql::MigrationKind::Up,
-        },
-        tauri_plugin_sql::Migration {
-            version: 7,
-            description: "stretch goal",
-            sql: include_str!("../migrations/0007_stretch.sql"),
-            kind: tauri_plugin_sql::MigrationKind::Up,
-        },
-        tauri_plugin_sql::Migration {
-            version: 8,
-            description: "goal per day",
-            sql: include_str!("../migrations/0008_day_goal.sql"),
-            kind: tauri_plugin_sql::MigrationKind::Up,
-        },
-        tauri_plugin_sql::Migration {
-            version: 9,
-            description: "tasks",
-            sql: include_str!("../migrations/0009_tasks.sql"),
-            kind: tauri_plugin_sql::MigrationKind::Up,
-        },
+    [
+        (1, "init", include_str!("../migrations/0001_init.sql")),
+        (2, "week start", include_str!("../migrations/0002_start_day.sql")),
+        (3, "show in recordings", include_str!("../migrations/0003_show_in_recordings.sql")),
+        (4, "pill theme", include_str!("../migrations/0004_pill_theme.sql")),
+        (5, "breaks", include_str!("../migrations/0005_breaks.sql")),
+        (6, "pc on", include_str!("../migrations/0006_awake.sql")),
+        (7, "stretch goal", include_str!("../migrations/0007_stretch.sql")),
+        (8, "goal per day", include_str!("../migrations/0008_day_goal.sql")),
+        (9, "tasks", include_str!("../migrations/0009_tasks.sql")),
     ]
+    .map(|(version, description, sql)| tauri_plugin_sql::Migration { version, description, sql, kind: tauri_plugin_sql::MigrationKind::Up })
+    .into()
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default();
-
-    // Desktop-only plugins (their crates are only in Cargo.toml for non-mobile targets).
-    #[cfg(desktop)]
-    let builder = builder
+    tauri::Builder::default()
         // One app at a time: two pills on one DB would fight over the open session.
         // A second launch shows the running pill instead. Must be the first plugin.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            use tauri::Manager;
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
-            }
+            reveal(app, "main");
         }))
         // Start at login. Windows itself stores whether it's on (no DB setting), so the
         // Settings switch reads/writes it directly via isEnabled / enable / disable.
@@ -303,9 +245,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         // The global pause/resume hotkey. Registered from set_hotkey below.
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .manage(Hotkey::default());
-
-    builder
+        .manage(Hotkey::default())
         // The DB is opened and migrated at startup (see `plugins.sql.preload` in tauri.conf.json).
         .plugin(
             tauri_plugin_sql::Builder::new()
@@ -314,19 +254,16 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![quit, save_download, set_hotkey, set_bounds, save_positions, away::away, away::input_now])
-        .setup(|_app| {
-            #[cfg(desktop)]
-            {
-                tray(_app)?;
-                autostart_once(_app);
-            }
+        .setup(|app| {
+            tray(app)?;
+            autostart_once(app);
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
-#[cfg(all(test, desktop))]
+#[cfg(test)]
 mod tests {
     /// Every combo the settings recorder can produce (lib/hotkey.ts) must parse.
     #[test]

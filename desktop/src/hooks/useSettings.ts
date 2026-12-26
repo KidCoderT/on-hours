@@ -12,6 +12,7 @@ const CHANGED = "settings-changed";
 export function useSettings() {
   const [settings, setSettings] = useState<Settings>(() => ({ ...DEFAULT_SETTINGS, ...fixtureSettings }));
   const [loaded, setLoaded] = useState(fixture !== null); // harness: the defaults are the fixture
+  const [failed, setFailed] = useState(false); // the last load failed
   // Reloads can overlap (startup + an event). Only the most recent one may land.
   const latest = useRef(0);
 
@@ -22,8 +23,12 @@ export function useSettings() {
         if (id !== latest.current) return;
         setSettings(s);
         setLoaded(true);
+        setFailed(false);
       })
-      .catch((e) => console.error("could not load settings", e));
+      .catch((e) => {
+        console.error("could not load settings", e);
+        if (id === latest.current) setFailed(true);
+      });
   };
 
   useEffect(() => {
@@ -49,5 +54,5 @@ export function useSettings() {
     }
   };
 
-  return { settings, loaded, save };
+  return { settings, loaded, failed, reload: load, save };
 }

@@ -2,11 +2,12 @@
 import { Database } from "bun:sqlite";
 import { readdirSync } from "node:fs";
 import { expect, test } from "bun:test";
-import { addTask, allTasks, deleteTask, editTask, startSession, switchTask, taskMsBetween, tasksFor, tickTask, untickTask, type Task, addSession, deleteSession, editSession, setDayGoal, goalsBetween, extrasBetween, addExtra, clearExtra, endBreak, extraFor, markAwake, MIN_SESSION_MS, pauseSession, recoverOpenSession, reopenSession, STALE_MS, startBreak, touchOpen, type Session } from "../src/lib/db";
+import { setSessionTask, addTask, allSessions, allTasks, deleteTask, editTask, startSession, switchTask, taskMsBetween, tasksFor, tickTask, untickTask, type Task, addSession, deleteSession, editSession, setDayGoal, goalsBetween, extrasBetween, addExtra, clearExtra, endBreak, extraFor, markAwake, MIN_SESSION_MS, pauseSession, recoverOpenSession, reopenSession, STALE_MS, startBreak, touchOpen, type Session } from "../src/lib/db";
 import { DEFAULT_SETTINGS, parseSettings } from "../src/lib/settings";
 import { awayStep } from "../src/lib/away";
 import { sessionsCsv } from "../src/lib/format";
-import { atWorkDay, overlapsAny, awayAction, dayRange, holdMs, nagMs, pauseLevel, stretchAdd, ROLLOVER_QUIET_MS, trimmedTotal, weekStartOf, workDayOf } from "../src/lib/time";
+import { taskRows } from "../src/lib/tasks";
+import { atWorkDay, overlapsAny, awayAction, dayRange, holdMs, nagMs, pauseLevel, stretchAdd, dragSpan, SNAP_MS, ROLLOVER_QUIET_MS, trimmedTotal, weekStartOf, workDayOf } from "../src/lib/time";
 
 const H = 3_600_000;
 const s = (start: number, end: number): Session => ({ id: 0, start_ms: start, end_ms: end, open: 0 });
@@ -394,21 +395,21 @@ test("hand edits: add, change and delete finished sessions; the running one is n
   await migrate(db, migrationFiles());
   const c = conn(db) as never;
   db.run("INSERT INTO sessions (start_ms, end_ms, open) VALUES (1000, 1010, 1)");
-  expect(await addSession(100, 200, c)).toBe(true);
+  expect(await addSession(100, 200, null, c)).toBe(true);
   const id = (db.query("SELECT id FROM sessions WHERE open = 0").get() as { id: number }).id;
-  await editSession(id, 120, 220, c);
+  await editSession(id, 120, 220, null, c);
   expect(db.query("SELECT start_ms, end_ms FROM sessions WHERE id = ?").get(id)).toEqual({ start_ms: 120, end_ms: 220 });
   const open = (db.query("SELECT id FROM sessions WHERE open = 1").get() as { id: number }).id;
-  await editSession(open, 0, 5, c);
+  await editSession(open, 0, 5, null, c);
   await deleteSession(open, c);
   expect(only(db)).toEqual({ start_ms: 1000, end_ms: 1010, open: 1 }); // first row: the running one, as it was
   // Overlaps are refused by the database itself, whatever the editor's list says.
-  expect(await addSession(150, 300, c)).toBe(false); // over the finished one
-  expect(await addSession(1005, 1008, c)).toBe(false); // inside the running one's last heartbeat
-  expect(await addSession(2000, 3000, c)).toBe(false); // after its heartbeat, but it runs to now
-  expect(await addSession(220, 1000, c)).toBe(true); // touching both ends is fine
-  expect(await editSession(id, 150, 400, c)).toBe(false); // moved over the one just added
-  expect(await editSession(id, 110, 210, c)).toBe(true); // overlapping only its old self
+  expect(await addSession(150, 300, null, c)).toBe(false); // over the finished one
+  expect(await addSession(1005, 1008, null, c)).toBe(false); // inside the running one's last heartbeat
+  expect(await addSession(2000, 3000, null, c)).toBe(false); // after its heartbeat, but it runs to now
+  expect(await addSession(220, 1000, null, c)).toBe(true); // touching both ends is fine
+  expect(await editSession(id, 150, 400, null, c)).toBe(false); // moved over the one just added
+  expect(await editSession(id, 110, 210, null, c)).toBe(true); // overlapping only its old self
   await deleteSession(id, c);
   expect(db.query("SELECT COUNT(*) AS n FROM sessions").get()).toEqual({ n: 2 });
 });
@@ -438,13 +439,17 @@ test("hand-edited times land on the work-day; overlaps are caught", () => {
 
 test("CSV export: one row per session, local times, minutes", () => {
   const a = new Date(2026, 10, 2, 9, 5).getTime();
-  expect(sessionsCsv([{ start_ms: a, end_ms: a + 90 * 60_000 }])).toBe("start,end,minutes\r\n2026-11-02 09:05,2026-11-02 10:35,90\r\n");
+  const at = { start_ms: a, end_ms: a + 90 * 60_000 };
+  expect(sessionsCsv([at, { ...at, task: 'Client, "A"', note: "header" }])).toBe(
+    'start,end,minutes,task,note\r\n2026-11-02 09:05,2026-11-02 10:35,90,,\r\n2026-11-02 09:05,2026-11-02 10:35,90,"Client, ""A""",header\r\n',
+  );
 });
 
 /* ---------- tasks ---------- */
 
 const taskDb = async () => {
   const db = new Database(":memory:");
+  db.exec("PRAGMA foreign_keys = ON"); // as sqlx does in the app
   await migrate(db, migrationFiles());
   const c = { ...conn(db), select: async (sql: string, args: unknown[] = []) => db.query(sql).all(...(args as number[])) } as never;
   const color = (name: string) => (db.query("SELECT color FROM tasks WHERE name = ?1").get(name) as { color: number }).color;
@@ -454,11 +459,11 @@ const taskDb = async () => {
 
 test("at most 4 open tasks; ticked ones don't count and stay", async () => {
   const { c, id } = await taskDb();
-  for (const n of ["a", "b", "c", "d"]) expect(await addTask(n, "", 1, c)).toBe(true);
-  expect(await addTask("e", "", 1, c)).toBe(false);
+  for (const n of ["a", "b", "c", "d"]) expect(await addTask(n, "", 1, 4, c)).toBe(true);
+  expect(await addTask("e", "", 1, 4, c)).toBe(false);
   await tickTask(id("a"), 50, c);
-  expect(await addTask("e", "", 60, c)).toBe(true);
-  expect(await untickTask(id("a"), c)).toBe(false); // 4 open again
+  expect(await addTask("e", "", 60, 4, c)).toBe(true);
+  expect(await untickTask(id("a"), 4, c)).toBe(false); // 4 open again
   // Today's list: the open ones, then the ones ticked today.
   expect((await tasksFor(0, c)).map((t) => t.name)).toEqual(["b", "c", "d", "e", "a"]);
   expect((await tasksFor(51, c)).map((t) => t.name)).toEqual(["b", "c", "d", "e"]); // ticked before today: history only
@@ -466,9 +471,9 @@ test("at most 4 open tasks; ticked ones don't count and stay", async () => {
 
 test("same name shares a colour, a new name gets an unused one, a rename recolours", async () => {
   const { c, color, id } = await taskDb();
-  await addTask("Client site", "header", 1, c);
-  await addTask("client SITE", "footer", 1, c);
-  await addTask("Email", "", 1, c);
+  await addTask("Client site", "header", 1, 4, c);
+  await addTask("client SITE", "footer", 1, 4, c);
+  await addTask("Email", "", 1, 4, c);
   expect(color("client SITE")).toBe(color("Client site"));
   expect(color("Email")).not.toBe(color("Client site"));
   await editTask(id("Email"), "EMAIL", "inbox zero", c); // a case change keeps it
@@ -479,8 +484,8 @@ test("same name shares a colour, a new name gets an unused one, a rename recolou
 
 test("switching tasks while running splits the session with no gap, or re-tags a fresh one", async () => {
   const { db, c } = await taskDb();
-  await addTask("a", "", 0, c);
-  await addTask("b", "", 0, c);
+  await addTask("a", "", 0, 4, c);
+  await addTask("b", "", 0, 4, c);
   await startSession(0, null, c);
   expect(await switchTask(MIN_SESSION_MS - 1, 1, c)).toBe("retagged"); // picked right after play
   expect(await switchTask(60_000, 2, c)).toBe("split");
@@ -490,14 +495,78 @@ test("switching tasks while running splits the session with no gap, or re-tags a
   ]);
   expect(await switchTask(60_000 + STALE_MS + 30_000, null, c)).toBe("stale"); // slept: closed, nothing new
   expect(db.query("SELECT COUNT(*) AS n FROM sessions WHERE open = 1").get()).toEqual({ n: 0 });
+  expect(await switchTask(300_000, null, c)).toBe("stale"); // nothing was running
+
+  // Slept, then picked a task: the old one still ends at its heartbeat, and the pick starts work.
+  await startSession(1_000_000, 1, c);
+  const woke = 1_000_000 + 3 * STALE_MS;
+  expect(await switchTask(woke, 2, c)).toBe("restarted");
+  expect(db.query("SELECT start_ms, end_ms, open, task_id FROM sessions ORDER BY id DESC LIMIT 2").all()).toEqual([
+    { start_ms: woke, end_ms: woke, open: 1, task_id: 2 },
+    { start_ms: 1_000_000, end_ms: 1_000_000, open: 0, task_id: 1 },
+  ]);
+
+  // A switch that can't be saved changes nothing: the old session is still running.
+  await expect(switchTask(woke + 60_000, 999, c)).rejects.toThrow(); // no such task
+  expect(db.query("SELECT start_ms, task_id FROM sessions WHERE open = 1").all()).toEqual([{ start_ms: woke, task_id: 2 }]);
+
+  expect(await editSession(1, 0, 50_000, 1, c)).toBe(true); // times and task in one go
+  expect(db.query("SELECT end_ms, task_id FROM sessions WHERE id = 1").get()).toEqual({ end_ms: 50_000, task_id: 1 });
+  expect(await addSession(500_000, 600_000, 2, c)).toBe(true);
+  expect(db.query("SELECT task_id, open FROM sessions WHERE start_ms = 500000").get()).toEqual({ task_id: 2, open: 0 });
+  await setSessionTask(1, 2, c); // a past session, tagged by hand; never the running one
+  await setSessionTask(4, 1, c);
+  expect(db.query("SELECT id, task_id FROM sessions WHERE id IN (1, 4)").all()).toEqual([{ id: 1, task_id: 2 }, { id: 4, task_id: 2 }]);
 });
 
 test("time per task is clipped to the range; deleting a task leaves its time untagged", async () => {
   const { db, c } = await taskDb();
-  await addTask("a", "", 0, c);
+  await addTask("a", "", 0, 4, c);
   db.run("INSERT INTO sessions (start_ms, end_ms, open, task_id) VALUES (0, 100, 0, 1), (100, 150, 0, NULL), (150, 400, 0, 1), (400, 500, 1, 1)");
   expect(await taskMsBetween(50, 300, c)).toEqual(new Map<number | null, number>([[1, 50 + 150], [null, 50]]));
   await deleteTask(1, c);
   expect(await taskMsBetween(0, 1000, c)).toEqual(new Map([[null, 400]]));
   expect(db.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 0 });
+});
+
+test("the open-task limit is a setting: 4 by default, 1 to 16; lowering it closes nothing", async () => {
+  expect(["", "0", "17", "2.5", "x"].map((v) => parseSettings({ max_tasks: v }).maxTasks)).toEqual([4, 4, 4, 4, 4]);
+  expect(["1", "16"].map((v) => parseSettings({ max_tasks: v }).maxTasks)).toEqual([1, 16]);
+  const { c, id } = await taskDb();
+  for (let i = 1; i <= 16; i++) expect(await addTask(`t${i}`, "", i, 16, c)).toBe(true);
+  expect(await addTask("t17", "", 17, 16, c)).toBe(false);
+  await tickTask(id("t1"), 50, c);
+  expect(await addTask("t17", "", 60, 4, c)).toBe(false); // lowered to 4 with 15 open
+  expect(await untickTask(id("t1"), 4, c)).toBe(false);
+  expect((await tasksFor(51, c)).length).toBe(15);
+  expect(await untickTask(id("t1"), 16, c)).toBe(true);
+});
+
+test("the week by task: grouped by name in any case, cut into notes, adds up to the time worked", async () => {
+  const { db, c } = await taskDb();
+  await addTask("Client site", "header", 0, 4, c);
+  await addTask("client SITE", "footer", 0, 4, c);
+  await addTask("Email", "", 0, 4, c);
+  await tickTask(1, 1, c);
+  // One starts before the range, one is still running, one points at a task that isn't there.
+  const sessions = [[0, 200, 1], [200, 250, 2], [250, 300, null], [300, 700, 3], [700, 710, 99]].map(([a, b, t], i) => ({ ...s(a!, b!), open: i === 3 ? 1 : 0, task_id: t }));
+  const rows = taskRows(sessions, new Map((await allTasks(c)).map((t) => [t.id, t])), 100, 1000);
+  expect(rows.map(({ name, ms, notes }) => ({ name, ms, notes }))).toEqual([
+    { name: "Email", ms: 400, notes: [{ note: "", ms: 400, done: false }] },
+    { name: "Client site", ms: 150, notes: [{ note: "header", ms: 100, done: true }, { note: "footer", ms: 50, done: false }] },
+    { name: "Untagged", ms: 60, notes: [{ note: "", ms: 60, done: false }] },
+  ]);
+  expect(rows.reduce((n, r) => n + r.ms, 0)).toBe(trimmedTotal(sessions, 100, 1000));
+
+  db.run("INSERT INTO sessions (start_ms, end_ms, open, task_id) VALUES (0, 10, 0, 1), (10, 20, 0, NULL), (20, 30, 1, 3)");
+  expect((await allSessions(c)).map((x) => [x.start_ms, x.task, x.note])).toEqual([[0, "Client site", "header"], [10, null, null]]); // the CSV's rows
+});
+
+test("dragging a session's edge: snaps, stops at its neighbours, turns around past the other edge", () => {
+  const S = SNAP_MS;
+  expect(dragSpan(10.4 * S, 4 * S, 0, 20 * S)).toEqual({ start: 4 * S, end: 10 * S });
+  expect(dragSpan(1.6 * S, 4 * S, 0, 20 * S)).toEqual({ start: 2 * S, end: 4 * S });
+  expect(dragSpan(30 * S, 4 * S, 0, 20 * S + 7)).toEqual({ start: 4 * S, end: 20 * S + 7 }); // right up to the next one
+  expect(dragSpan(-5 * S, 4 * S, 3 * S, 20 * S)).toEqual({ start: 3 * S, end: 4 * S });
+  expect(dragSpan(4.3 * S, 4 * S, 0, 20 * S)).toBe(null); // a click, not a drag
 });

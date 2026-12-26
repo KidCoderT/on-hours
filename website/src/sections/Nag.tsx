@@ -1,10 +1,9 @@
 import { useRef, useState } from "react";
 import { useInView } from "motion/react";
 import { DemoPill } from "../demo/DemoPill";
-import { HOUR, useDemoTimer, type DemoState } from "../demo/useDemoTimer";
+import { HOUR, MIN, useDemoTimer, type DemoState } from "../demo/useDemoTimer";
 import { Reveal } from "../ui/Reveal";
 
-const MIN = 60_000;
 const BREAKS = [10, 15, 30];
 
 // The app's pause stages, each held at a moment inside it (default settings: long pause 20 min, alarm at 1.5x).

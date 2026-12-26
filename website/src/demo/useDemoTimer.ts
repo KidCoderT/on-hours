@@ -3,7 +3,7 @@ import { pauseLevel } from "@app/lib/time";
 import type { PillModel } from "@app/themes/types";
 
 export const HOUR = 3_600_000;
-const MIN = 60_000;
+export const MIN = 60_000;
 
 /** breakLeftMs > 0: on a planned break. afterBreak: the break ran out, so the pause nags from the nudge on.
  * extraMs: today's stretch past the goal (said yes to when the goal was met). quiet: snoozed or done for today, nothing nags. */

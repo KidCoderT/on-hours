@@ -1,11 +1,10 @@
 import { useRef } from "react";
 import { useInView } from "motion/react";
 import { DemoPill } from "../demo/DemoPill";
-import { HOUR, useDemoTimer, type DemoState } from "../demo/useDemoTimer";
+import { HOUR, MIN, useDemoTimer, type DemoState } from "../demo/useDemoTimer";
 import { Bubble } from "../ui/Bubble";
 import { Reveal } from "../ui/Reveal";
 
-const MIN = 60_000;
 
 // What pill/useTimer.ts does when you walk off with the clock running (default settings: check in 10 min, pause 20 min).
 const STEPS: { when: string; title: string; body: string; bubble: Parameters<typeof Bubble>[0]; state: DemoState }[] = [

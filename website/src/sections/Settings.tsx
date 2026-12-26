@@ -3,6 +3,7 @@ import { Reveal } from "../ui/Reveal";
 const ITEMS: [string, string][] = [
   ["Style", "How the pill looks: Baseline, Instrument or Ledger."],
   ["Appearance", "Light, dark, or follow Windows."],
+  ["Open tasks", "How many tasks you can have open at once, 1 to 16. Four unless you change it."],
   ["Settings button", "Show or hide the small button on the pill. Right-click it for breaks and settings either way."],
   ["Show in screen recordings", "Turn it off and the pill disappears from recordings and screen shares."],
   ["Daily goal", "Your minimum hours. The pill turns green when you get there."],
@@ -23,8 +24,8 @@ export function Settings() {
     <section className="section wrap" id="settings">
       <Reveal>
         <p className="eyebrow">Settings</p>
-        <h2 className="section-title">Fifteen switches. That's all of them.</h2>
-        <p className="section-lead">Right-click the pill and choose Settings, or click the tray icon by the clock.</p>
+        <h2 className="section-title">Sixteen settings. That's all of them.</h2>
+        <p className="section-lead">Right-click the pill and choose Settings, or click the tray icon by the clock. Your data is in there too: export every session as a spreadsheet, or back it all up in one click.</p>
       </Reveal>
       <div className="settings-layout">
         <Reveal className="settings-shot" delay={0.05}>
@@ -49,4 +50,4 @@ export function Settings() {
 }
 
 // Height of the screenshot at 450 wide; regenerate with `node scripts/shots/site.mjs`.
-const SHOT_HEIGHT = 1178;
+const SHOT_HEIGHT = 1310;

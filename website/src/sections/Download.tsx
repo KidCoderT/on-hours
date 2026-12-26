@@ -26,7 +26,9 @@ const Tray = () => (
   <div className="tray" aria-hidden="true">
     <ul>
       <li>Start / Pause</li>
-      <li>Show pill</li>
+      <li>Snooze reminders 30 min</li>
+      <li>Done for today</li>
+      <li className="tray-rule">Show pill</li>
       <li>Settings</li>
       <li className="tray-rule">Quit On Hours</li>
     </ul>

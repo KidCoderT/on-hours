@@ -10,6 +10,7 @@ import { Idea } from "./sections/Idea";
 import { Nag } from "./sections/Nag";
 import { Settings } from "./sections/Settings";
 import { Styles } from "./sections/Styles";
+import { Tasks } from "./sections/Tasks";
 import { Week } from "./sections/Week";
 
 function App() {
@@ -23,6 +24,7 @@ function App() {
         <Idea />
         <Nag />
         <Away />
+        <Tasks />
         <Styles />
         <Week />
         <Settings />

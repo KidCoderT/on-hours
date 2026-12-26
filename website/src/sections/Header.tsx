@@ -29,7 +29,9 @@ export function Header({ release }: { release: Release }) {
         </a>
         <nav className="site-nav" aria-label="Sections">
           <a href="#idea">How it works</a>
+          <a href="#tasks">Tasks</a>
           <a href="#styles">Styles</a>
+          <a href="#week">History</a>
           <a href="#settings">Settings</a>
           <a href={REPO} target="_blank" rel="noreferrer">GitHub</a>
         </nav>

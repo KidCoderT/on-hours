@@ -1,5 +1,4 @@
-import react, { reactCompilerPreset } from '@vitejs/plugin-react'
-import babel from '@rolldown/plugin-babel'
+import react from '@vitejs/plugin-react'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 
@@ -30,10 +29,7 @@ const darkByAttribute = {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [
-    react(),
-    babel({ presets: [reactCompilerPreset()] })
-  ],
+  plugins: [react()],
   // "as never": typed by hand above instead of adding postcss as a dependency just for its types.
   css: { postcss: { plugins: [darkByAttribute as never] } },
   resolve: {

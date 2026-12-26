@@ -79,9 +79,12 @@ App data lives in `%APPDATA%\com.tejas.on-hours`.
 - [x] Automatic updates
 - [x] Global hotkey to start/stop
 - [x] Landing page
+- [x] bug - next day timer doesnt restart mid session
+- [x] add confetti animation and restart animation
+- [x] website analytics
+- [x] Idle detection (auto-pause when away)
 - [ ] online leaderboard, and a count of how many people are working live
 - [ ] User CSS file for custom pill looks (plan in `design/PLAN_THEMES.md`)
-- [ ] Idle detection (auto-pause when away)
 - [ ] CSV export
 - [ ] Small tasks widget
 

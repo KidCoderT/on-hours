@@ -1,6 +1,6 @@
 [package]
 name = "desktop"
-version = "0.5.0"
+version = "0.5.1"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2024"
@@ -12,7 +12,7 @@ edition = "2024"
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "desktop_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"] # the other types are for mobile builds
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -21,9 +21,13 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = "1" # used by tauri::generate_context!
 tauri-plugin-sql = { version = "2", features = ["sqlite"] }
-
+tauri-plugin-autostart = "2"
+tauri-plugin-window-state = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
@@ -32,13 +36,6 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
-
-[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-autostart = "2"
-tauri-plugin-window-state = "2"
-tauri-plugin-updater = "2"
-tauri-plugin-global-shortcut = "2"
-tauri-plugin-single-instance = "2"
 
 # Away detection (src/away.rs): idle time, lock state, clicks and keys while the bubble is up.
 [target.'cfg(windows)'.dependencies]

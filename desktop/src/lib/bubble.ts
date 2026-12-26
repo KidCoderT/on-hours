@@ -3,10 +3,8 @@
 // it; the bubble window (windows/bubble/BubbleWindow.tsx) only draws, animates and answers.
 import { emitTo } from "@tauri-apps/api/event";
 import { currentMonitor, getCurrentWindow, PhysicalPosition, Window } from "@tauri-apps/api/window";
+import type { BubbleKind } from "./away";
 
-/** check: "still there?" (timer running). paused: away long enough to pause. count: back, count it?
- * stretch: goal met, push some more today? */
-export type BubbleKind = "check" | "paused" | "count" | "stretch";
 /** `primary`: the highlighted answer, the one we'd nudge you toward. Yes unless said otherwise.
  * `labels`: the yes and no buttons, when plain Yes / No would be unclear. */
 export type BubbleShow = { kind: BubbleKind; title: string; sub?: string; primary?: "yes" | "no"; labels?: [string, string]; theme: string; below: boolean };

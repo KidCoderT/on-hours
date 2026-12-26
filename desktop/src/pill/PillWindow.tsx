@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Window, getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Menu } from "@tauri-apps/api/menu";
+import { useRecordingVisibility } from "../hooks/useRecordingVisibility";
 import { useSettings } from "../hooks/useSettings";
 import { useWindowPosition } from "../hooks/useWindowPosition";
 import { fmtClock, fmtHM, fmtTime } from "../lib/format";
@@ -54,14 +55,18 @@ function spokenStatus(m: PillModel) {
  * Right-click anywhere opens a menu (breaks, settings), whatever the theme and whether its button is shown.
  */
 function PillWindow() {
-  const { settings, loaded, save } = useSettings();
+  const { settings, loaded, failed, reload, save } = useSettings();
   const timer = useTimer(settings, loaded);
-  const { bubble, elapsed, running, done, target, known, pausedMs, nag, away, quiet, restDay, dayEnd, onBreak, breakLeftMs, sinceBreakMs, ready, saveFailed, loadFailed, retry, toggle, takeBreak, endBreakNow, stretch } = timer;
+  const { bubble, elapsed, running, done, target, known, pausedMs, nag, away, quiet, restDay, dayEnd, onBreak, breakLeftMs, sinceBreakMs, ready, saveFailed, retry, toggle, takeBreak, endBreakNow, stretch } = timer;
+  // Settings that never loaded count too: the pill shows with the defaults and says so, and play retries.
+  const settingsFailed = failed && !loaded;
+  const loadFailed = timer.loadFailed || settingsFailed;
   const theme = themeById(settings.pillTheme);
   const width = pillWidth(theme, settings.pillSettingsButton);
   // In the app, wait for the saved settings so the pill never flashes the default theme first.
-  const settled = loaded || !isTauri();
+  const settled = loaded || settingsFailed || !isTauri();
   useWindowPosition();
+  useRecordingVisibility({ settings, loaded });
   useAwakeLog();
   // Updates restart the app: wait for a long pause. Never during a break (they're coming back to it)
   // or while a bubble waits for an answer (a restart would drop it, and "Count it" with it).
@@ -74,15 +79,6 @@ function PillWindow() {
     document.documentElement.dataset.pillWidth = String(width);
     document.documentElement.dataset.themes = THEMES.map((t) => t.id).join(" ");
   }, [width]);
-
-  // Hide the pill from screen recordings / shares when turned off in settings.
-  // useSettings reloads on "settings-changed", so this re-runs the moment the toggle flips.
-  useEffect(() => {
-    if (!isTauri() || !loaded) return;
-    const hide = !settings.showInRecordings;
-    Promise.all([getCurrentWindow().setContentProtected(hide), Window.getByLabel("tasks").then((w) => w?.setContentProtected(hide))])
-      .catch((e) => console.error("could not change recording visibility", e));
-  }, [loaded, settings.showInRecordings]);
 
   const m: PillModel = {
     elapsedMs: elapsed,
@@ -97,14 +93,18 @@ function PillWindow() {
     pause: pauseLevel({ running, done: done || quiet, pausedMs: nag, onBreak, sinceBreakMs, away }, settings),
     ready: ready || loadFailed, // a failed load leaves play on, to retry
     showSettingsButton: settings.pillSettingsButton,
-    toggle: () => (loadFailed ? retry() : void toggle()),
+    toggle: () => {
+      if (settingsFailed) void reload();
+      if (timer.loadFailed) retry();
+      if (!loadFailed) void toggle();
+    },
     openSettings: () => void openSettings().catch((e) => console.error("could not open settings", e)),
   };
 
   // The alarm stage: the pill grows, shakes and flashes its taskbar button. App only: in the
   // screenshot harness the window can't grow, so the pill is drawn at its normal size.
   const alarm = m.pause === "alarm" && isTauri();
-  useFitWindow(width, loaded, alarm && !calm() ? ALARM_ZOOM : 1);
+  useFitWindow(width, settled, alarm && !calm() ? ALARM_ZOOM : 1);
   useAlarm(alarm);
   // Goal (or today's stretch) met while working: confetti, a wiggle and a green flash.
   const celebrate = useCelebrate(elapsed, target, running, known);
@@ -124,25 +124,22 @@ function PillWindow() {
 
   // The task tab above the pill. Out of the way while the away bubble has the moment, and once done
   // for today. Not for the alarm: picking a task is a way back to work.
-  const tasks = useTasks(timer, { theme: settings.pillTheme, blocked: bubble !== null || doneHushed || !ready || loadFailed });
+  const tasks = useTasks(timer, { theme: settings.pillTheme, max: settings.maxTasks, blocked: bubble !== null || doneHushed || !ready || loadFailed });
 
-  // The tray's "Start / Pause". A ref, so the listener always calls the current toggle.
+  // The tray menu. A ref, so the listeners always call the current functions.
   const latest = useRef({ ...m, snooze, doneToday });
   latest.current = { ...m, snooze, doneToday };
   useEffect(() => {
     if (!isTauri()) return;
     const win = getCurrentWindow();
-    const unlisten = win.listen("tray-toggle", () => {
-      if (latest.current.ready) latest.current.toggle();
-    });
-    // The tray's "Quit": close the running session first (lib.rs quits anyway if this hangs).
-    const unlistenQuit = win.listen("tray-quit", () => void quitApp());
-    const offs = [win.listen("tray-snooze", () => latest.current.snooze()), win.listen("tray-done", () => latest.current.doneToday())];
-    return () => {
-      unlisten.then((off) => off());
-      unlistenQuit.then((off) => off());
-      offs.forEach((o) => o.then((off) => off()));
-    };
+    const offs = [
+      win.listen("tray-toggle", () => latest.current.ready && latest.current.toggle()),
+      win.listen("tray-snooze", () => latest.current.snooze()),
+      win.listen("tray-done", () => latest.current.doneToday()),
+      // The tray's "Quit": close the running session first (lib.rs quits anyway if this hangs).
+      win.listen("tray-quit", () => void quitApp()),
+    ];
+    return () => offs.forEach((o) => o.then((off) => off()));
   }, []);
 
   // The global hotkey lives in Rust; keep it on the saved combo. A failure (another app owns

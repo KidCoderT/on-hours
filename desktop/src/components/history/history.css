@@ -58,7 +58,9 @@
 @media (prefers-reduced-motion: reduce) { .bar, .bar-on, .bar-break { transition: none; } }
 
 /* ---- View switch + timeline ---- */
-.view-switch { margin-left: auto; align-self: center; }
+.view-options { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; margin-left: auto; }
+.show-tasks { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; color: var(--muted); cursor: pointer; }
+.show-tasks input { width: 14px; height: 14px; margin: 0; accent-color: var(--ink); }
 .view-switch span { padding: 0 10px; }
 
 /* Calendar-style: time runs downward, each session is a block at the hours it happened. */
@@ -74,11 +76,13 @@
 }
 .col[data-met="true"] .block { background: var(--green); }
 .col[data-active="true"]:not([data-met="true"]) .block { background: color-mix(in srgb, var(--ink) 38%, var(--surface)); }
+/* "Show tasks": the block colour means the task, so the goal's green steps aside. Tagged ones are coloured inline. */
+.timeline[data-tasks="true"] .col[data-active] .block, .legend i.block[data-tasks="true"] { background: var(--bar); }
 .xlabels.totals { margin-top: 4px; height: 18px; line-height: 18px; }
 .xlabels.totals span { font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Timeline hover: red line at the mouse with its time; a hovered session shows its length. */
-.cursor { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--red); pointer-events: none; z-index: 1; }
+.cursor { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--red); pointer-events: none; z-index: 3; }
 .cursor-time {
   position: absolute; right: calc(100% + 4px); top: -8px;
   padding: 0 3px; border-radius: 3px;
@@ -90,6 +94,7 @@
   padding: 2px 6px; border-radius: 4px;
   background: var(--ink); color: var(--surface);
   font-size: 11px; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
 .cursor-tip[data-edge="left"] { left: 0 !important; transform: none; }
 .cursor-tip[data-edge="right"] { left: auto !important; right: 0; transform: none; }
@@ -117,11 +122,52 @@
 /* The picked day: a lighter wash in the timeline, so the PC-on band still reads through it. */
 .timeline .col[data-active="true"] { background: color-mix(in srgb, var(--hover) 45%, transparent); }
 .break-block[data-hit="true"] { box-shadow: 0 0 0 1.5px var(--ink); }
-.legend { display: flex; gap: 14px; margin: 8px 0 0 var(--gutter); font-size: 10.5px; line-height: 14px; color: var(--muted); }
+.legend { display: flex; gap: 12px; white-space: nowrap; margin: 8px 0 0 var(--gutter); font-size: 10.5px; line-height: 14px; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .legend i { position: static; display: inline-block; width: 10px; height: 10px; }
 /* Focused: green on a day that met the goal, grey before it. */
 .legend i.block { background: linear-gradient(135deg, var(--green) 50%, var(--bar) 50%); }
+/* Tasks view: at least as tall as the other two, so the detail row stays put. */
+.week-tasks { min-height: 312px; }
+.chart[data-view="tasks"] { padding-bottom: 22px; }
+.week-tasks ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 16px; }
+.wt-head { display: flex; align-items: baseline; gap: 6px; font-size: 13px; line-height: 18px; }
+.wt-head .num { margin-left: auto; }
+.wt-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wt-done { color: var(--green); }
+.wt-notes .wt-done { margin-left: 3px; }
+.wt-bar { display: flex; gap: 2px; min-width: 4px; height: 8px; margin-top: 5px; border-radius: 3px; overflow: hidden; }
+.wt-bar span { flex: 1 1 0; background: var(--bar); }
+.wt-notes { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 5px 0 0; font-size: 11px; line-height: 16px; color: var(--muted); }
+.wt-notes b { font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
+.wt-empty { margin: 16px 0 0; font-size: 12px; line-height: 18px; color: var(--muted); }
+.legend-hint { margin-left: auto; }
+
+/* Editing on the timeline: the picked session is ringed, with a grip on each edge. */
+.timeline[data-edit="true"] { touch-action: none; }
+.timeline[data-edit="true"] .block { cursor: pointer; }
+.timeline[data-grab="true"] .col, .timeline[data-grab="true"] .block { cursor: ns-resize; }
+.block[data-draft="true"] { z-index: 2; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--ink); }
+.block[data-draft="true"]::before, .block[data-draft="true"]::after { content: ""; position: absolute; left: calc(50% - 7px); width: 14px; height: 4px; border-radius: 2px; background: var(--ink); }
+.block[data-draft="true"]::before { top: -5px; }
+.block[data-draft="true"]::after { bottom: -5px; }
+.session-card { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 10px; background: var(--surface); font-size: 13px; }
+.sc-head { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.sc-head b { font-weight: 600; color: var(--ink); }
+.sc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--icon); }
+.sc-len { margin-left: auto; color: var(--ink); font-variant-numeric: tabular-nums; }
+.sc-fields { display: flex; align-items: center; gap: 6px; margin-top: 10px; color: var(--muted); }
+.sc-fields input, .sc-fields select { box-sizing: border-box; height: 32px; border: 1px solid var(--edge); border-radius: 8px; color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; }
+.sc-fields input { flex: none; width: 96px; padding: 0 8px; background: var(--surface); }
+.sc-fields select { flex: 1; min-width: 0; margin-left: 6px; text-overflow: ellipsis; }
+.sc-fields :focus-visible, .sc-btn:focus-visible { outline: 2px solid var(--icon); outline-offset: 1px; }
+.session-card .row-error { margin: 8px 0 0; font-size: 12px; line-height: 18px; }
+.sc-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.sc-actions .danger { margin-right: auto; color: #d9382f; }
+.sc-btn { height: 30px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 8px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.sc-btn.primary { border-color: var(--ink); background: var(--ink); color: var(--surface); }
+.sc-btn:disabled { opacity: 0.4; cursor: default; }
+
 /* Under the day detail: the day's PC time against its focused time. */
 .usage { margin: -6px 0 12px; font-size: 12px; line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
@@ -129,10 +175,11 @@
 .sessions-edit { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
 .sessions-edit summary { cursor: pointer; width: max-content; }
 .sessions-edit summary:focus-visible { outline: 2px solid var(--icon); outline-offset: 2px; border-radius: 2px; }
-.sessions-edit ul { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
-.sessions-edit li { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.sessions-edit ul { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.sessions-edit li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 28px; }
 .sessions-edit .times { display: inline-flex; align-items: center; gap: 4px; color: var(--ink); font-variant-numeric: tabular-nums; }
 .sessions-edit input[type="time"] { width: 92px; height: 26px; padding: 0 4px; font: inherit; }
+.sessions-edit select { flex-basis: 100%; min-width: 0; height: 26px; padding: 0 4px; border: 1px solid var(--edge); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; }
 .sessions-edit .len { min-width: 52px; font-variant-numeric: tabular-nums; }
 .sessions-edit .link:disabled { opacity: 0.45; cursor: default; }
 .sessions-edit .danger { color: #d9382f; }

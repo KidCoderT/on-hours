@@ -1,6 +1,7 @@
 // Fixed fake state for screenshots (scripts/shots). Only active in a plain browser with
 // ?fixture=<state>; the Tauri app never reads this. The harness freezes Date.now, so
 // everything here is relative to that frozen "now" and renders identically every run.
+import type { Task } from "./db";
 import type { Settings } from "./settings";
 import { HOUR } from "./time";
 
@@ -60,8 +61,16 @@ export function fixtureSessions(now: number) {
     [1, 10, 0, 240], [1, 16, 0, 70],
     [0, 9, 0, 95], [0, 11, 30, 120],
   ];
-  return blocks.map(([d, h, m, len], i) => ({ id: i + 1, start_ms: at(d, h, m), end_ms: at(d, h, m) + len * MIN, open: 0 }));
+  return blocks.map(([d, h, m, len], i) => ({ id: i + 1, task_id: [1, 2, 3, null, 4][i % 5], start_ms: at(d, h, m), end_ms: at(d, h, m) + len * MIN, open: 0 }));
 }
+
+/** The fixture sessions' tasks: two notes under one name, one ticked. */
+export const fixtureTasks: Task[] = [
+  { id: 1, name: "Client site", note: "header fix", color: 0, made_ms: 0, done_ms: 1 },
+  { id: 2, name: "Client site", note: "footer", color: 0, made_ms: 0, done_ms: null },
+  { id: 3, name: "On Hours", note: "", color: 1, made_ms: 0, done_ms: null },
+  { id: 4, name: "Invoices", note: "", color: 3, made_ms: 0, done_ms: 1 },
+];
 
 /** PC-on stretches around each day's fixture sessions: on 30 min before the first, off 45 min after the last. */
 export function fixtureAwake(now: number) {

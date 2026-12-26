@@ -2,11 +2,10 @@ import { useRef, useState } from "react";
 import { AnimatePresence, motion, useInView } from "motion/react";
 import { THEMES, type ThemeId } from "@app/themes/registry";
 import { DemoPill } from "../demo/DemoPill";
-import { HOUR, useDemoTimer, type DemoState } from "../demo/useDemoTimer";
+import { HOUR, MIN, useDemoTimer, type DemoState } from "../demo/useDemoTimer";
 import { Reveal } from "../ui/Reveal";
 import { Segmented } from "../ui/Segmented";
 
-const MIN = 60_000;
 const STATES = {
   working: { label: "Working", state: { elapsedMs: HOUR + 12 * MIN + 36_000, running: true, pausedMs: 0 } },
   paused: { label: "Paused", state: { elapsedMs: 2 * HOUR + 5 * MIN + 44_000, running: false, pausedMs: 2 * MIN } },

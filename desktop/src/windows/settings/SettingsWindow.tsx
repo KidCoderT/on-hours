@@ -11,7 +11,7 @@ import { sessionsCsv } from "../../lib/format";
 import { downloadDir, join } from "@tauri-apps/api/path";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { comboFromPress, showCombo } from "../../lib/hotkey";
-import { ALARM_FACTOR, CHECK_IN_MIN, DEFAULT_SETTINGS, LONG_PAUSE_MIN, PAUSE_AFTER_MIN, STRETCH_MIN } from "../../lib/settings";
+import { ALARM_FACTOR, CHECK_IN_MIN, DEFAULT_SETTINGS, LONG_PAUSE_MIN, MAX_TASKS, PAUSE_AFTER_MIN, STRETCH_MIN } from "../../lib/settings";
 import { applyTheme, getTheme } from "../../lib/theme";
 import HistoryChart from "../../components/history/HistoryChart";
 import { themeById } from "../../themes/registry";
@@ -95,6 +95,12 @@ function PillPrefs({ settings, save }: SettingsApi) {
           ))}
         </div>
       </div>
+      <label className="row">
+        <span className="row-copy"><span>Open tasks</span><small>The most you can have open at once. Lowering it closes none.</small></span>
+        <select aria-label="Open tasks at once" value={settings.maxTasks} onChange={(e) => save("max_tasks", e.target.value, { ...settings, maxTasks: Number(e.target.value) })}>
+          {Array.from({ length: MAX_TASKS.max }, (_, i) => <option key={i} value={i + MAX_TASKS.min}>{i + MAX_TASKS.min}</option>)}
+        </select>
+      </label>
       <label className="row">
         <span className="row-copy"><span>Settings button</span><small>Right-click the pill for breaks and settings.</small></span>
         <input type="checkbox" role="switch" className="switch" checked={settings.pillSettingsButton} onChange={(e) => onButton(e.target.checked)} />
@@ -189,18 +195,23 @@ function DailyRhythm(api: SettingsApi) {
     },
     true,
   );
+  const parsePause = (t: string) => (/^\d+$/.test(t) && Number(t) >= LONG_PAUSE_MIN.min && Number(t) <= LONG_PAUSE_MIN.max ? Number(t) : null);
   const [pauseText, onPause] = useNumberField(
     settings.longPauseMs / 60_000,
     loaded,
-    (t) => (/^\d+$/.test(t) && Number(t) >= LONG_PAUSE_MIN.min && Number(t) <= LONG_PAUSE_MIN.max ? Number(t) : null),
+    parsePause,
     (min) => save("long_pause_min", String(min), { ...settings, longPauseMs: min * 60_000 }),
   );
+  const pauseBad = pauseText !== "" && parsePause(pauseText) === null;
+  const parseAlarm = (t: string) => (t !== "" && Number(t) >= ALARM_FACTOR.min && Number(t) <= ALARM_FACTOR.max ? Number(t) : null);
   const [alarmText, onAlarm] = useNumberField(
     settings.alarmFactor,
     loaded,
-    (t) => (t !== "" && Number(t) >= ALARM_FACTOR.min && Number(t) <= ALARM_FACTOR.max ? Number(t) : null),
+    parseAlarm,
     (x) => save("alarm_factor", String(x), { ...settings, alarmFactor: x }),
   );
+
+  const alarmBad = alarmText !== "" && parseAlarm(alarmText) === null;
 
   const onDayStart = (value: string) => {
     if (value) save("day_start", value, { ...settings, dayStart: value });
@@ -231,7 +242,10 @@ function DailyRhythm(api: SettingsApi) {
         </select>
       </label>
       <label className="row">
-        <span className="row-copy"><span>Long pause after</span><small>When a paused pill turns red.</small></span>
+        <span className="row-copy">
+          <span>Long pause after</span>
+          <small className={pauseBad ? "row-error" : undefined}>{pauseBad ? `${LONG_PAUSE_MIN.min}–${LONG_PAUSE_MIN.max} whole minutes.` : "When a paused pill turns red."}</small>
+        </span>
         <span className="field">
           <input
             aria-label="Long pause after, in minutes" type="number" min={LONG_PAUSE_MIN.min} max={LONG_PAUSE_MIN.max} step={5}
@@ -243,7 +257,9 @@ function DailyRhythm(api: SettingsApi) {
       <label className="row">
         <span className="row-copy">
           <span>Alarm after</span>
-          <small>Times the long pause: the pill grows and shakes at {Math.round((settings.longPauseMs / 60_000) * settings.alarmFactor)} min.</small>
+          <small className={alarmBad ? "row-error" : undefined}>
+            {alarmBad ? `${ALARM_FACTOR.min} to ${ALARM_FACTOR.max} times the long pause.` : `Times the long pause: the pill grows and shakes at ${Math.round((settings.longPauseMs / 60_000) * settings.alarmFactor)} min.`}
+          </small>
         </span>
         <span className="field">
           <input
@@ -351,7 +367,7 @@ function DataRow() {
   };
   const exportCsv = () =>
     allSessions()
-      .then((s) => invoke<string>("save_download", { name: `on-hours-sessions-${today}.csv`, contents: sessionsCsv(s) }))
+      .then((s) => invoke<string>("save_download", { name: `on-hours-sessions-${today}.csv`, contents: "\uFEFF" + sessionsCsv(s) }))
       .then(done, fail("export your sessions"));
   const backup = async () => {
     try {

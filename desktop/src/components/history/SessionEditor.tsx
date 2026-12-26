@@ -1,49 +1,62 @@
 import { useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
-import { addSession, deleteSession, editSession, type Session } from "../../lib/db";
+import { addSession, deleteSession, editSession, setSessionTask, type Session, type Task } from "../../lib/db";
 import { fmtHM, fmtTime } from "../../lib/format";
 import { atWorkDay, dayRange, overlapsAny } from "../../lib/time";
 
-type Props = { day: { date: Date; from: number }; dayStart: string; sessions: Session[]; onChanged: () => void };
+type Props = { day: { date: Date; from: number }; dayStart: string; sessions: Session[]; tasks: Map<number, Task>; onChanged: () => void };
 
 /** Why [start, end) can't be saved, or "". */
-const problem = (sessions: Session[], start: number, end: number, id?: number) =>
+export const problem = (sessions: Session[], start: number, end: number, id?: number) =>
   end <= start ? "The end has to come after the start."
     : end > Date.now() ? "That ends in the future."
     : overlapsAny(sessions, start, end, id) ? "That overlaps another session."
     : "";
 
-/**
- * Fix the record: the picked day's sessions, each with its start and end, to change or delete, and
- * a row to add one that was never timed. A session belongs to the day it started. The running one
- * is the timer's, so it's shown but can't be changed. Saving tells the pill to re-read today.
- */
-function SessionEditor({ day, dayStart, sessions, onChanged }: Props) {
-  const { from, to } = dayRange(day.date, dayStart);
-  const mine = sessions.filter((s) => s.start_ms >= from && s.start_ms < to);
+/** Hand edits: run one, say why it failed, tell the pill to re-read today. Resolves true once saved. */
+export function useSessionWrites(onChanged: () => void) {
   const [error, setError] = useState("");
-  const at = (hhmm: string) => atWorkDay(day.date, hhmm, dayStart);
-
   // The list can be stale (the timer may have started since), so the database checks overlaps too.
   const run = async (change: () => Promise<unknown>) => {
     try {
-      if ((await change()) === false) {
-        setError("That overlaps another session.");
-        return onChanged();
-      }
-      setError("");
-      if (isTauri()) await emit("sessions-changed");
+      const saved = (await change()) !== false;
+      setError(saved ? "" : "That overlaps another session.");
+      if (saved && isTauri()) await emit("sessions-changed");
       onChanged();
+      return saved;
     } catch (e) {
       console.error("could not change a session", e);
       setError("Couldn't save that change. Try again.");
+      return false;
     }
   };
-  const save = (start: number, end: number, id?: number) => {
+  return { error, setError, run };
+}
+
+/** Every task, newest first, for a task menu. */
+export const TaskOptions = ({ tasks }: { tasks: Map<number, Task> }) => (
+  <>
+    <option value="">Untagged</option>
+    {[...tasks.values()].reverse().map((t) => <option key={t.id} value={t.id}>{t.note ? `${t.name} · ${t.note}` : t.name}</option>)}
+  </>
+);
+
+/**
+ * Fix the record: the picked day's sessions, each with its start, end and task, to change or delete, and
+ * a row to add one that was never timed. A session belongs to the day it started. The running one
+ * is the timer's, so it's shown but can't be changed. Saving tells the pill to re-read today.
+ */
+function SessionEditor({ day, dayStart, sessions, tasks, onChanged }: Props) {
+  const { from, to } = dayRange(day.date, dayStart);
+  const mine = sessions.filter((s) => s.start_ms >= from && s.start_ms < to);
+  const { error, setError, run } = useSessionWrites(onChanged);
+  const at = (hhmm: string) => atWorkDay(day.date, hhmm, dayStart);
+
+  const save = (start: number, end: number, id?: number, task: number | null = null) => {
     const why = problem(sessions, start, end, id);
     if (why) return setError(why), false;
-    void run(() => (id === undefined ? addSession(start, end) : editSession(id, start, end)));
+    void run(() => (id === undefined ? addSession(start, end) : editSession(id, start, end, task)));
     return true;
   };
 
@@ -51,7 +64,7 @@ function SessionEditor({ day, dayStart, sessions, onChanged }: Props) {
     <details className="sessions-edit">
       <summary>Edit sessions ({mine.length})</summary>
       <ul>
-        {mine.map((s) => <Row key={`${s.id}-${s.start_ms}-${s.end_ms}`} s={s} at={at} save={save} remove={() => void run(() => deleteSession(s.id))} />)}
+        {mine.map((s) => <Row key={`${s.id}-${s.start_ms}-${s.end_ms}`} s={s} at={at} tasks={tasks} save={save} tag={(t) => void run(() => setSessionTask(s.id, t))} remove={() => void run(() => deleteSession(s.id))} />)}
         <AddRow at={at} save={save} />
       </ul>
       {error && <p className="row-error" role="alert">{error}</p>}
@@ -61,7 +74,9 @@ function SessionEditor({ day, dayStart, sessions, onChanged }: Props) {
 
 type At = (hhmm: string) => number;
 
-function Row({ s, at, save, remove }: { s: Session; at: At; save: (a: number, b: number, id?: number) => boolean; remove: () => void }) {
+type RowProps = { s: Session; at: At; tasks: Map<number, Task>; save: (a: number, b: number, id?: number, task?: number | null) => boolean; tag: (task: number | null) => void; remove: () => void };
+
+function Row({ s, at, tasks, save, tag, remove }: RowProps) {
   const [start, setStart] = useState(fmtTime(s.start_ms));
   const [end, setEnd] = useState(fmtTime(s.end_ms));
   const [sure, setSure] = useState(false);
@@ -80,10 +95,15 @@ function Row({ s, at, save, remove }: { s: Session; at: At; save: (a: number, b:
         <input type="time" aria-label="End" value={end} onChange={(e) => setEnd(e.target.value)} />
       </span>
       <span className="len">{fmtHM(Math.max(0, endMs - startMs))}</span>
-      {changed && start && end && <button type="button" className="link" onClick={() => save(startMs, endMs, s.id)}>Save</button>}
+      {changed && start && end && <button type="button" className="link" onClick={() => save(startMs, endMs, s.id, s.task_id)}>Save</button>}
       <button type="button" className="link danger" onClick={() => (sure ? remove() : setSure(true))} onBlur={() => setSure(false)}>
         {sure ? "Delete it?" : "Delete"}
       </button>
+      {tasks.size > 0 && (
+        <select aria-label="Task" value={s.task_id ?? ""} onChange={(e) => tag(e.target.value ? Number(e.target.value) : null)}>
+          <TaskOptions tasks={tasks} />
+        </select>
+      )}
     </li>
   );
 }

@@ -108,7 +108,8 @@
 }
 
 /* Own arrow instead of the browser's; mid-grey reads on both themes. */
-.row select {
+.row select,
+.sc-fields select {
   appearance: none;
   padding: 0 28px 0 10px;
   cursor: pointer;
@@ -120,7 +121,8 @@
   outline-offset: 3px;
 }
 
-.row select option {
+.row select option,
+.sc-fields select option {
   background: var(--surface);
   color: var(--ink);
 }

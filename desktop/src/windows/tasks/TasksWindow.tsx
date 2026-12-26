@@ -2,9 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useRecordingVisibility } from "../../hooks/useRecordingVisibility";
+import { useSettings } from "../../hooks/useSettings";
 import type { Task } from "../../lib/db";
 import { fmtHMM } from "../../lib/format";
-import { ACT, HIDE, NAME_MAX, NOTE_MAX, READY, SHOW, TASK_COLORS, UI, type TasksAct, type TasksShow, type TasksUi } from "../../lib/tasks";
+import { ACT, HIDE, NAME_MAX, NOTE_MAX, READY, SHOW, taskColor, UI, type TasksAct, type TasksShow, type TasksUi } from "../../lib/tasks";
 import "./tasks.css";
 
 /** Off the tab this long with the list open (and not typing): it folds back to the strip. */
@@ -24,7 +26,7 @@ const send = (a: TasksAct) => void emitTo("main", ACT, a).catch((e) => console.e
 
 /**
  * The task tab on the pill's top edge. The strip shows the task being worked on (or "+ Add a task");
- * clicking it opens the list: pick, tick, edit, delete, add (4 open at most). The pill does the work
+ * clicking it opens the list: pick, tick, edit, delete, add (up to the "Open tasks" setting). The pill does the work
  * (pill/useTasks.ts). Design preview in a plain browser: ?window=tasks.
  */
 function TasksWindow() {
@@ -37,6 +39,7 @@ function TasksWindow() {
   // "gone": tucked behind the pill (hidden, or about to be). "in": slid out.
   const [phase, setPhase] = useState<"in" | "gone">(isTauri() ? "gone" : "in");
   const root = useRef<HTMLDivElement>(null);
+  useRecordingVisibility(useSettings());
 
   const reset = () => {
     setOpen(false);
@@ -66,12 +69,13 @@ function TasksWindow() {
     return () => offs.forEach((o) => o.then((off) => off()));
   }, []);
 
-  // The current task's time counts up live.
+  // The current task's time counts up live, while the tab is out.
   useEffect(() => {
-    if (show?.liveFrom == null || show.current === null) return;
+    if (phase === "gone" || show?.liveFrom == null || show.current === null) return;
+    setNow(Date.now()); // it stood still while hidden
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [show?.liveFrom, show?.current]);
+  }, [phase, show?.liveFrom, show?.current]);
 
   // The window can't take the keyboard (focusable: false), so hovering never steals it from the
   // app you're in. Only while typing a task does it become focusable, and take focus.
@@ -130,7 +134,7 @@ function TasksWindow() {
       {t.note && <i> · {t.note}</i>}
     </span>
   );
-  const dot = (t: Task) => <span className="t-dot" style={{ background: TASK_COLORS[t.color % TASK_COLORS.length] }} aria-hidden="true" />;
+  const dot = (t: Task) => <span className="t-dot" style={{ background: taskColor(t) }} aria-hidden="true" />;
 
   const editor = (
     <form className="t-row t-edit" onSubmit={(e) => (e.preventDefault(), saveDraft())} onKeyDown={(e) => e.key === "Escape" && setDraft(null)}>
@@ -156,7 +160,7 @@ function TasksWindow() {
     return (
       <div key={t.id} className="t-row" data-current={t.id === current} data-done={done}>
         <button type="button" className="t-box" role="checkbox" aria-checked={done} aria-label={done ? `Not done: ${t.name}` : `Done: ${t.name}`}
-          disabled={done && full} title={done && full ? "4 tasks are open" : undefined}
+          disabled={done && full} title={done && full ? "Tick another off first" : undefined}
           onClick={() => send({ do: done ? "untick" : "tick", id: t.id })} />
         {dot(t)}
         <button type="button" className="t-pick" disabled={done} onClick={() => (send({ do: "pick", id: t.id }), setOpen(false))} title={title(t)}>

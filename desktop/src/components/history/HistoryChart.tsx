@@ -4,25 +4,34 @@ import { addDays } from "../../lib/time";
 import { ChevronLeftIcon, ChevronRightIcon } from "../icons";
 import { useWeekHistory } from "./useWeekHistory";
 import WeekBars from "./WeekBars";
-import WeekTimeline from "./WeekTimeline";
+import WeekTasks from "./WeekTasks";
+import WeekTimeline, { type Draft } from "./WeekTimeline";
+import SessionCard from "./SessionCard";
 import SessionEditor from "./SessionEditor";
 import "./history.css";
 
 type Props = { goalMs: number; dayStart: string; weekStart: number; restDays: number[] };
-type View = "totals" | "timeline";
-const VIEWS: View[] = ["totals", "timeline"];
+const VIEWS = { totals: "Totals", timeline: "Timeline", tasks: "Tasks" };
+type View = keyof typeof VIEWS;
 
 function HistoryChart({ goalMs, dayStart, weekStart, restDays }: Props) {
   const [offset, setOffset] = useState(0); // weeks back from this week
   const [picked, setPicked] = useState<number | null>(null); // hovered or focused
   const [pinned, setPinned] = useState<number | null>(null); // clicked: stays while the pointer moves on to edit it
+  const [draft, setDraft] = useState<Draft | null>(null); // the session being edited on the timeline
   const wheelLock = useRef(0);
   const [view, setView] = useState<View>(() => (localStorage.getItem("history-view") as View) ?? "totals");
   const pickView = (v: View) => {
     localStorage.setItem("history-view", v);
     setView(v);
+    setDraft(null);
   };
-  const { first, days, elapsed, total, weekPct, maxOffset, worked, sessions, failed, reload } = useWeekHistory(offset, dayStart, weekStart, restDays, goalMs);
+  const [showTasks, setShowTasks] = useState(() => localStorage.getItem("history-show-tasks") === "1"); // the timeline in task colours
+  const onShowTasks = (on: boolean) => {
+    localStorage.setItem("history-show-tasks", on ? "1" : "0");
+    setShowTasks(on);
+  };
+  const { first, days, elapsed, total, weekPct, maxOffset, worked, byTask, tasks, sessions, failed, reload } = useWeekHistory(offset, dayStart, weekStart, restDays, goalMs);
 
   const active = picked ?? pinned ?? elapsed - 1;
   const day = days[Math.max(0, active)];
@@ -33,6 +42,7 @@ function HistoryChart({ goalMs, dayStart, weekStart, restDays }: Props) {
     setOffset((o) => Math.min(maxOffset, Math.max(0, o + step)));
     setPicked(null);
     setPinned(null);
+    setDraft(null);
   };
 
   // Horizontal swipes page weeks; vertical scrolling belongs to the settings page.
@@ -77,23 +87,34 @@ function HistoryChart({ goalMs, dayStart, weekStart, restDays }: Props) {
             </span>
           )}
         </div>
-        <div className="segmented view-switch" role="radiogroup" aria-label="Chart view">
-          {VIEWS.map((v) => (
-            <label key={v}>
-              <input type="radio" name="history-view" className="sr-only" checked={view === v} onChange={() => pickView(v)} />
-              <span>{v === "totals" ? "Totals" : "Timeline"}</span>
-            </label>
-          ))}
+        <div className="view-options">
+          <div className="segmented view-switch" role="radiogroup" aria-label="Chart view">
+            {(Object.keys(VIEWS) as View[]).map((v) => (
+              <label key={v}>
+                <input type="radio" name="history-view" className="sr-only" checked={view === v} onChange={() => pickView(v)} />
+                <span>{VIEWS[v]}</span>
+              </label>
+            ))}
+          </div>
+          {/* Hidden, not removed, in the other views: the chart below must not jump. */}
+          <label className="show-tasks" style={{ visibility: view === "timeline" ? undefined : "hidden" }}>
+            <input type="checkbox" checked={showTasks} onChange={(e) => onShowTasks(e.target.checked)} />
+            Show tasks
+          </label>
         </div>
       </div>
 
       <div className="chart" data-view={view} onWheel={onWheel} onMouseLeave={() => setPicked(null)} onClick={() => picked !== null && setPinned(picked)}>
         {view === "timeline" ? (
-          <WeekTimeline days={days} active={active} onPick={setPicked} />
+          <WeekTimeline days={days} active={active} onPick={setPicked} showTasks={showTasks} edit={{ draft, onDraft: setDraft, tasks }} />
+        ) : view === "tasks" ? (
+          <WeekTasks rows={byTask} />
         ) : (
           <WeekBars days={days} goalMs={goalMs} active={active} onPick={setPicked} />
         )}
       </div>
+
+      {draft && <SessionCard key={draft.id ?? "new"} draft={draft} sessions={sessions} tasks={tasks} dayStart={dayStart} onDraft={setDraft} onChanged={reload} />}
 
       <div className="day-detail" aria-live="polite">
         <span className="day">
@@ -126,7 +147,7 @@ function HistoryChart({ goalMs, dayStart, weekStart, restDays }: Props) {
           Couldn't load your history. <button type="button" className="link" onClick={reload}>Try again</button>
         </p>
       )}
-      {!day.future && <SessionEditor key={day.from} day={day} dayStart={dayStart} sessions={sessions} onChanged={reload} />}
+      {!day.future && <SessionEditor key={day.from} day={day} dayStart={dayStart} sessions={sessions} tasks={tasks} onChanged={reload} />}
       {closed.length > 0 && (
         <p className="memo">
           {kept} of {closed.length} {closed.length === 1 ? "day" : "days"} kept · goal {fmtHM(goalMs)} a day{closed.some((d) => d.goalMs !== goalMs) && ", each day against its own"}

@@ -53,6 +53,7 @@ export function useTimer(settings: Settings, settingsLoaded: boolean) {
   const bubbleRef = useRef<Bubble | null>(null);
   const [bubbleKind, setBubbleKind] = useState<Bubble["kind"] | null>(null); // bubbleRef's kind, to drive effects
   const busy = useRef(false); // ignore double-clicks while a DB write is in flight
+  const beating = useRef<Promise<void>>(undefined); // the latest heartbeat: a click during it waits, never drops
   const runningRef = useRef(false);
   const lastTick = useRef(Date.now());
 
@@ -132,7 +133,8 @@ export function useTimer(settings: Settings, settingsLoaded: boolean) {
    * Keep the running session's end fresh. If the DB finds it stale (the PC slept with the timer
    * on) it closes it at the last heartbeat, and the pill shows paused from that moment.
    */
-  const beat = async () => {
+  const beat = () => (beating.current = runBeat());
+  const runBeat = async () => {
     if (busy.current) return;
     busy.current = true;
     try {
@@ -179,6 +181,7 @@ export function useTimer(settings: Settings, settingsLoaded: boolean) {
    * showing "running" for a closed session would log nothing from then on.
    */
   const write = async (what: (t: number) => Promise<void>) => {
+    await beating.current;
     if (busy.current || !ready) return;
     busy.current = true;
     const t = Date.now();
@@ -244,16 +247,13 @@ export function useTimer(settings: Settings, settingsLoaded: boolean) {
         return;
       }
       const r = await switchTask(t, taskId);
+      if (r === "split") setBaseMs((b) => b + Math.max(0, t - Math.max(openStart!, today.from)));
+      if (r === "split" || r === "restarted") setOpenStart(t);
       if (r === "stale") {
         setOpenStart(null);
         setPausedSince(await lastSessionEnd());
-      } else {
-        if (r === "split") {
-          setBaseMs((b) => b + Math.max(0, t - Math.max(openStart!, today.from)));
-          setOpenStart(t);
-        }
-        setOpenTask(taskId);
       }
+      setOpenTask(taskId);
       setSynced((n) => n + 1);
     });
 

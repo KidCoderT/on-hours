@@ -1,11 +1,10 @@
 import { useRef } from "react";
 import { useInView } from "motion/react";
 import { DemoPill } from "../demo/DemoPill";
-import { HOUR, useDemoTimer, type DemoState } from "../demo/useDemoTimer";
+import { HOUR, MIN, useDemoTimer, type DemoState } from "../demo/useDemoTimer";
 import { Bubble } from "../ui/Bubble";
 import { Reveal } from "../ui/Reveal";
 
-const MIN = 60_000;
 const BEATS: { title: string; body: string; state: DemoState; bubble?: boolean }[] = [
   { title: "Press play when real work starts.", body: "The light turns yellow and the clock runs. Sitting at your desk doesn't count. Working does.", state: { elapsedMs: HOUR + 12 * MIN + 36_000, running: true, pausedMs: 0 } },
   { title: "Press pause when it stops.", body: "Coffee, phone, lunch: pause. Ctrl + Alt + Shift + O does it from any app. Stay away and the red light starts hopping. Stay away long enough and the whole pill grows and shakes.", state: { elapsedMs: 2 * HOUR + 5 * MIN + 44_000, running: false, pausedMs: 25 * MIN } },

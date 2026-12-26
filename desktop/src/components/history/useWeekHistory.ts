@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import { awakeBetween, breaksBetween, extrasBetween, firstSessionStart, goalsBetween, sessionsBetween, STALE_MS, type Session } from "../../lib/db";
-import { fixture, fixtureAwake, fixtureBreaks, fixtureSessions } from "../../lib/fixture";
+import { allTasks, awakeBetween, breaksBetween, extrasBetween, firstSessionStart, goalsBetween, sessionsBetween, STALE_MS, type Session, type Task } from "../../lib/db";
+import { fixture, fixtureAwake, fixtureBreaks, fixtureSessions, fixtureTasks } from "../../lib/fixture";
+import { taskRows } from "../../lib/tasks";
 import { addDays, dayRange, weekStartOf, startOfDay, trimmedTotal, WEEK, workDayOf } from "../../lib/time";
 
 type Span = { start_ms: number; end_ms: number };
+type Slice = { start: number; end: number; task?: Task; session?: Session };
 
 /** Each span's slice of [from, to), for the timeline. */
-const slices = (spans: Span[], from: number, to: number) =>
-  spans.filter((s) => s.end_ms > from && s.start_ms < to).map((s) => ({ start: Math.max(s.start_ms, from), end: Math.min(s.end_ms, to) }));
+const slices = (spans: (Span & { task_id?: number | null })[], from: number, to: number, tasks?: Map<number, Task>): Slice[] =>
+  spans.filter((s) => s.end_ms > from && s.start_ms < to).map((s) => ({ start: Math.max(s.start_ms, from), end: Math.min(s.end_ms, to), task: tasks?.get(s.task_id ?? -1) }));
 
 /**
  * Worked time per day for the week `offset` weeks back, plus the week before it for deltas.
@@ -19,6 +21,7 @@ export function useWeekHistory(offset: number, dayStart: string, weekStart: numb
   const thisWeekStart = weekStartOf(today, weekStart);
   const first = addDays(thisWeekStart, -7 * offset);
   const [sessions, setSessions] = useState<Session[]>(() => (fixture ? fixtureSessions(Date.now()) : []));
+  const [tasks, setTasks] = useState<Map<number, Task>>(() => new Map(fixture ? fixtureTasks.map((t) => [t.id, t]) : [])); // every task, by id
   const [awake, setAwake] = useState<Span[]>(() => (fixture ? fixtureAwake(Date.now()) : []));
   const [breaks, setBreaks] = useState<Span[]>(() => (fixture ? fixtureBreaks(Date.now()) : []));
   const [extras, setExtras] = useState<Map<number, number>>(() => new Map()); // each day's stretch, by its date
@@ -41,23 +44,18 @@ export function useWeekHistory(offset: number, dayStart: string, weekStart: numb
     };
     const load = () => {
       setFailed(false);
-      goalsBetween(from, to)
-        .then((g) => alive && setGoals(g))
-        .catch(fail);
-      sessionsBetween(from, to)
-        .then((s) => alive && setSessions(s))
-        .catch(fail);
-      awakeBetween(from, to)
-        .then((s) => alive && setAwake(s))
-        .catch(fail);
-      breaksBetween(from, to)
-        .then((s) => alive && setBreaks(s))
-        .catch(fail);
-      extrasBetween(from, to)
-        .then((x) => alive && setExtras(x))
-        .catch(fail);
-      firstSessionStart()
-        .then((t) => alive && setMaxOffset(t ? Math.round((+thisWeekStart - +weekStartOf(startOfDay(workDayOf(new Date(t), dayStart)), weekStart)) / WEEK) : 0))
+      // All at once: one render per week, never a half-loaded one.
+      Promise.all([sessionsBetween(from, to), awakeBetween(from, to), breaksBetween(from, to), extrasBetween(from, to), goalsBetween(from, to), firstSessionStart(), allTasks()])
+        .then(([sessions, awake, breaks, extras, goals, t, tasks]) => {
+          if (!alive) return;
+          setSessions(sessions);
+          setTasks(new Map(tasks.map((t) => [t.id, t])));
+          setAwake(awake);
+          setBreaks(breaks);
+          setExtras(extras);
+          setGoals(goals);
+          setMaxOffset(t ? Math.round((+thisWeekStart - +weekStartOf(startOfDay(workDayOf(new Date(t), dayStart)), weekStart)) / WEEK) : 0);
+        })
         .catch(fail);
     };
     load();
@@ -85,7 +83,7 @@ export function useWeekHistory(offset: number, dayStart: string, weekStart: numb
     const { from, to } = dayRange(date, dayStart);
     return {
       date, from, ms: worked(date), future: date > today, today: +date === +today, rest: restDays.includes(date.getDay()),
-      spans: slices(live, from, to),
+      spans: live.flatMap((s): Slice[] => slices([s], from, to, tasks).map((x) => ({ ...x, session: s }))),
       on: slices(awakeLive, from, to),
       breaks: slices(breaksLive, from, to),
       onMs: trimmedTotal(awakeLive, from, to),
@@ -101,6 +99,8 @@ export function useWeekHistory(offset: number, dayStart: string, weekStart: numb
   const prevTotal = days.slice(0, elapsed).reduce((s, d) => s + worked(addDays(d.date, -7)), 0);
   const weekPct = prevTotal ? Math.round(((total - prevTotal) / prevTotal) * 100) : null;
 
+  const byTask = taskRows(live, tasks, days[0].from, to);
+
   const reload = () => setLoads((n) => n + 1);
-  return { first, days, elapsed, total, weekPct, maxOffset, worked, sessions, failed, reload };
+  return { first, days, elapsed, total, weekPct, maxOffset, worked, byTask, tasks, sessions, failed, reload };
 }
